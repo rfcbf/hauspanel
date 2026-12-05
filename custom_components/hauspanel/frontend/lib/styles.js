@@ -1750,7 +1750,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-cat.off-all b { font-size: 13px; }
 /* scenes as landscape tiles */
 .hp-scenes-wrap { align-items: stretch; }
-.hp-scenes { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; overflow: visible; padding: 0; }
+.hp-scenes { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; overflow: visible; padding: 0; }
 .hp-scene { height: 50px; border-radius: 15px; padding: 0 12px 0 9px; gap: 10px; font-size: 14px; font-weight: 500; }
 .hp-scene ha-icon { width: 30px; height: 30px; border-radius: 50%; background: var(--hp-glass-2); display: grid; place-items: center; --mdc-icon-size: 16px; opacity: 1; flex: none; }
 .hp-rooms-label { margin: 4px 0 10px; }
@@ -2031,6 +2031,9 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-scene > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hp-scene.armed.armed > span { white-space: normal; line-height: 1.15; font-size: .9em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .hp-side-scenes .hp-scene.armed.armed > span { font-size: 10.5px; line-height: 1.1; }
+/* Fork da casa: nome da cena em até duas linhas em vez de cortar com reticências ("Escritório Luzes Vermelho"). */
+.hp-scene > span { white-space: normal; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: break-word; }
+.hp-side-scenes:not(.big) .hp-scene > span { -webkit-line-clamp: 1; white-space: nowrap; display: block; }
 .hp-shadegroup-n { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; background: var(--hp-glass-2); color: var(--hp-sub); }
 .hp-row .hp-shadegroup-n { margin-left: auto; }
 /* ---- shared popup parts */
