@@ -1,0 +1,98 @@
+# Fork da casa: junta as novidades do HausPanel original (alpacalabs-de/hauspanel) na main
+# e publica uma versão (release) para o Marketplace do Home Assistant mostrar a atualização.
+#
+# - Roda a cada 6 horas, a cada push na main e à mão (Actions → Sincronizar com o original).
+# - Sem conflito e com os testes passando: envia a main juntada e cria a release
+#   v<versão do original>-casa.<n>.
+# - Com conflito, teste falhando ou envio recusado: não muda nada e abre (ou atualiza) uma issue
+#   com o rótulo "sincronizar". A verificação diária do Claude resolve e fecha a issue.
+name: Sincronizar com o original
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sincronizar
+  cancel-in-progress: false
+
+jobs:
+  sincronizar:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ORIGINAL: https://github.com/alpacalabs-de/hauspanel.git
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Juntar com o original
+        id: juntar
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "$ORIGINAL"
+          git fetch --no-tags upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "situacao=em_dia" >> "$GITHUB_OUTPUT"
+          elif git merge --no-edit -m "Junta o HausPanel original ($(git rev-parse --short upstream/main))" upstream/main; then
+            echo "situacao=juntou" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "arquivos<<FIM"
+              git diff --name-only --diff-filter=U
+              echo "FIM"
+            } >> "$GITHUB_OUTPUT"
+            git merge --abort
+            echo "situacao=conflito" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Testes
+        id: testes
+        if: steps.juntar.outputs.situacao != 'conflito'
+        run: node --test "tests/*.test.mjs"
+
+      - name: Enviar a main
+        id: enviar
+        if: steps.juntar.outputs.situacao == 'juntou' && steps.testes.outcome == 'success'
+        run: git push origin HEAD:main
+
+      - name: Criar a release
+        if: steps.juntar.outputs.situacao != 'conflito' && steps.testes.outcome == 'success'
+        run: |
+          versao=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' custom_components/hauspanel/const.py)
+          git fetch --tags origin
+          if git tag --points-at HEAD | grep -q -- "-casa\."; then
+            echo "Esta main já tem release."; exit 0
+          fi
+          n=$(git tag -l "v${versao}-casa.*" | sed 's/.*-casa\.//' | sort -n | tail -1)
+          tag="v${versao}-casa.$(( ${n:-0} + 1 ))"
+          gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" \
+            --notes "HausPanel ${versao} do original, com as mudanças da casa. Commit $(git rev-parse --short HEAD)."
+
+      - name: Avisar o problema
+        if: failure() || steps.juntar.outputs.situacao == 'conflito'
+        run: |
+          gh label create sincronizar --color D93F0B --description "Sincronizar com o original" 2>/dev/null || true
+          corpo=$(printf 'A sincronização com o original parou em %s.\n\nSituação: %s\nTestes: %s\nEnvio: %s\nArquivos em conflito:\n%s\n\nExecução: %s/%s/actions/runs/%s' \
+            "$(date -u +%Y-%m-%dT%H:%MZ)" "${{ steps.juntar.outputs.situacao }}" "${{ steps.testes.outcome }}" "${{ steps.enviar.outcome }}" \
+            "${{ steps.juntar.outputs.arquivos }}" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          aberta=$(gh issue list --label sincronizar --state open --json number --jq '.[0].number')
+          if [ -n "$aberta" ]; then
+            gh issue comment "$aberta" --body "$corpo"
+          else
+            gh issue create --title "Sincronizar com o original: precisa de ajuda" --label sincronizar --body "$corpo"
+          fi
