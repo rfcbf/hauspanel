@@ -50,6 +50,7 @@ import { maybeXmasIntro } from "./lib/christmas.js";
 import { loadPrefs } from "./lib/userprefs.js";
 import { STYLES, loadFont } from "./lib/styles.js";
 import { ruledHass, ruleOff, adminRules } from "./lib/rules.js";
+import { keepAwake, keepAwakeWanted } from "./lib/keepawake.js";
 
 const BUILT_IN_TABS = {
   home: { icon: "mdi:home-outline", label: "tab_home" },
@@ -235,6 +236,8 @@ class HausPanelElement extends HTMLElement {
     // Slow tablet? A second of frames after start tells; Settings → This screen can also force it.
     measureSpeed().then((slow) => { this._slow = slow; if (slow && this.lite) this.rerender(); });
     this._saver = screensaver(this, this._rootEl);
+    // Fork da casa: tela de parede que fica acesa (Echo Show no Silk), ligada por ?manter_acesa=1.
+    if (keepAwakeWanted()) this._awake = keepAwake();
     this._night = nightView(this, this._rootEl);
     this._clockTimer = setInterval(() => this._second(), 1000);
     this._updateTimer = startUpdateCheck(this, this._rootEl);
@@ -276,11 +279,14 @@ class HausPanelElement extends HTMLElement {
 
   connectedCallback() {
     if (this._ready && !this._clockTimer) this._clockTimer = setInterval(() => this._second(), 1000);
+    if (this._ready && !this._awake && keepAwakeWanted()) this._awake = keepAwake();
   }
 
   disconnectedCallback() {
     clearInterval(this._clockTimer);
     this._clockTimer = null;
+    this._awake?.stop();
+    this._awake = null;
     if (this.settings.device.hideSidebar) fireHass(this, "hass-dock-sidebar", { dock: this._prevDock || "docked" });
   }
 
