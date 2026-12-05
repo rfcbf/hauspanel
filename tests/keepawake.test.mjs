@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIB } from "./fake.mjs";
 
-const { keepAwake, keepAwakeWanted, KEY, TINY_MP4 } = await import(LIB + "keepawake.js");
+const { keepAwake, keepAwakeWanted, keepAwakeSignal, KEY, SIGNAL_KEY, TINY_MP4 } = await import(LIB + "keepawake.js");
 
 const store = () => {
   const m = new Map();
@@ -30,6 +30,8 @@ function fakeDoc({ wakeLock = true } = {}) {
     addEventListener: (ev, fn) => listeners.set(ev, fn),
     removeEventListener: (ev) => listeners.delete(ev),
     fire: (ev) => listeners.get(ev)?.(),
+    fullscreenElement: null,
+    documentElement: { asked: 0, requestFullscreen() { this.asked++; return Promise.resolve(); } },
     listeners,
   };
   const locks = { asked: 0, released: 0 };
@@ -88,4 +90,44 @@ test("the video is a real MP4 and small", () => {
   const bytes = Buffer.from(TINY_MP4.split(",")[1], "base64");
   assert.equal(bytes.subarray(4, 8).toString(), "ftyp");
   assert.ok(bytes.length < 4096);
+});
+
+test("?sinal=input_button.x is remembered; anything else is refused; ?manter_acesa=0 forgets it", () => {
+  const s = store();
+  assert.equal(keepAwakeSignal("?sinal=input_button.painel_echo", s), "input_button.painel_echo");
+  assert.equal(keepAwakeSignal("", s), "input_button.painel_echo");
+  assert.equal(keepAwakeSignal("?sinal=light.sala", s), "");
+  assert.equal(s.getItem(SIGNAL_KEY), null);
+  keepAwakeSignal("?sinal=input_button.painel_echo", s);
+  keepAwakeWanted("?manter_acesa=0", s);
+  assert.equal(keepAwakeSignal("", s), "");
+});
+
+test("presses the signal button while open, only when it exists", async () => {
+  const { doc, nav } = fakeDoc();
+  const calls = [];
+  const hass = { states: { "input_button.painel": { state: "x" } }, callService: (d, s, data) => { calls.push([d, s, data.entity_id]); return Promise.resolve(); } };
+  const a = keepAwake(doc, nav, { hass: () => hass, signal: "input_button.painel" });
+  a.beat();
+  assert.deepEqual(calls, [["input_button", "press", "input_button.painel"]]);
+  doc.visibilityState = "hidden";
+  a.beat();
+  assert.equal(calls.length, 1);
+  a.stop();
+  const b = keepAwake(doc, nav, { hass: () => ({ states: {}, callService: () => calls.push(1) }), signal: "input_button.sumiu" });
+  doc.visibilityState = "visible";
+  b.beat();
+  assert.equal(calls.length, 1);
+  b.stop();
+});
+
+test("a touch asks for full screen until the browser gives it", () => {
+  const { doc, nav } = fakeDoc();
+  const a = keepAwake(doc, nav);
+  doc.fire("pointerup");
+  assert.equal(doc.documentElement.asked, 1);
+  doc.fullscreenElement = {};
+  doc.fire("pointerup");
+  assert.equal(doc.documentElement.asked, 1);
+  a.stop();
 });
