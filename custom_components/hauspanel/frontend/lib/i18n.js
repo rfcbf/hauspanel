@@ -224,6 +224,17 @@ const loaded = {};
 
 /** Follow Home Assistant's language; texts missing in a language fall back to English. */
 export async function setLanguage(lang) {
+  // Fork da casa: português do Brasil tem arquivo próprio (lang/pt-BR.js) por cima do de Portugal;
+  // um texto que ainda não estiver lá aparece como em pt.js.
+  if (/^pt[-_]br$/i.test(lang || "")) {
+    try {
+      loaded["pt-BR"] ||= { ...(await import("./lang/pt.js")).default, ...(await import("./lang/pt-BR.js")).default };
+      dict = loaded["pt-BR"];
+      return;
+    } catch {
+      // Sem o arquivo do Brasil: segue para o de Portugal.
+    }
+  }
   const code = (lang || "").toLowerCase().split(/[-_]/)[0];
   if (code === "de") { dict = DE; return; }
   if (!LANGS.includes(code)) { dict = EN; return; }

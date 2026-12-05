@@ -169,14 +169,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await timers.async_start(hass)
 
     # Home Assistant serves the panel's files itself, so loading a dashboard never looks at the disk on the event loop.
-    # Once per start: the build id stays in the path until the next restart, and reloading the entry adds no second route.
-    build = hass.data.get(f"{DOMAIN}_static")
-    if not build:
-        build = await hass.async_add_executor_job(_build_id)
+    # Fork da casa: o build id é recalculado a cada carga da integração, então mudanças só na tela
+    # entram com "Recarregar" a integração, sem reiniciar o Home Assistant. Cada build novo ganha a
+    # sua rota uma única vez; as antigas ficam até o próximo reinício (são poucas e não fazem mal).
+    build = await hass.async_add_executor_job(_build_id)
+    routes: set[str] = hass.data.setdefault(f"{DOMAIN}_static", set())
+    if build not in routes:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(f"{STATIC_URL}/{build}", str(FRONTEND_DIR), cache_headers=not DEV)]
         )
-        hass.data[f"{DOMAIN}_static"] = build
+        routes.add(build)
 
     module_url = f"{STATIC_URL}/{build}/hauspanel.js"
     # Options: panels that only administrators see (Settings → Devices & services → HausPanel → Configure).
