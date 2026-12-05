@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      # Sempre o fork: com o remoto "upstream" o gh escolheria o original.
+      GH_REPO: ${{ github.repository }}
       ORIGINAL: https://github.com/alpacalabs-de/hauspanel.git
     steps:
       - uses: actions/checkout@v4
@@ -80,19 +82,19 @@ jobs:
           fi
           n=$(git tag -l "v${versao}-casa.*" | sed 's/.*-casa\.//' | sort -n | tail -1)
           tag="v${versao}-casa.$(( ${n:-0} + 1 ))"
-          gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" \
+          gh release create -R "$GITHUB_REPOSITORY" "$tag" --target "$(git rev-parse HEAD)" --title "$tag" \
             --notes "HausPanel ${versao} do original, com as mudanças da casa. Commit $(git rev-parse --short HEAD)."
 
       - name: Avisar o problema
         if: failure() || steps.juntar.outputs.situacao == 'conflito'
         run: |
-          gh label create sincronizar --color D93F0B --description "Sincronizar com o original" 2>/dev/null || true
+          gh label create -R "$GITHUB_REPOSITORY" sincronizar --color D93F0B --description "Sincronizar com o original" 2>/dev/null || true
           corpo=$(printf 'A sincronização com o original parou em %s.\n\nSituação: %s\nTestes: %s\nEnvio: %s\nArquivos em conflito:\n%s\n\nExecução: %s/%s/actions/runs/%s' \
             "$(date -u +%Y-%m-%dT%H:%MZ)" "${{ steps.juntar.outputs.situacao }}" "${{ steps.testes.outcome }}" "${{ steps.enviar.outcome }}" \
             "${{ steps.juntar.outputs.arquivos }}" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
-          aberta=$(gh issue list --label sincronizar --state open --json number --jq '.[0].number')
+          aberta=$(gh issue list -R "$GITHUB_REPOSITORY" --label sincronizar --state open --json number --jq '.[0].number')
           if [ -n "$aberta" ]; then
-            gh issue comment "$aberta" --body "$corpo"
+            gh issue comment -R "$GITHUB_REPOSITORY" "$aberta" --body "$corpo"
           else
-            gh issue create --title "Sincronizar com o original: precisa de ajuda" --label sincronizar --body "$corpo"
+            gh issue create -R "$GITHUB_REPOSITORY" --title "Sincronizar com o original: precisa de ajuda" --label sincronizar --body "$corpo"
           fi
