@@ -897,6 +897,12 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-seg button { height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--hp-sub); }
 .hp-seg button.active { background: var(--hp-active); color: var(--hp-active-text); }
 .hp-seg button:disabled { opacity: .4; cursor: default; }
+/* Fork da casa: a escolha de uma linha das definições nunca quebra os botões em duas linhas.
+   Sem espaço ao lado do texto, ela passa inteira para baixo dele. */
+.hp-set-row:has(> .hp-seg) { flex-wrap: wrap; row-gap: 8px; }
+.hp-set-row:has(> .hp-seg) > .hp-set-label { flex: 1 1 240px; min-width: 0; }
+.hp-set-row > .hp-seg { flex-wrap: nowrap; margin-left: auto; max-width: 100%; }
+.hp-set-row > .hp-seg > button { white-space: nowrap; flex: 0 0 auto; }
 .hp-row-btns { display: flex; gap: 2px; }
 
 
@@ -1901,7 +1907,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
   .hp-set-pane { padding: 4px 16px 40px; }
   /* A choice of two or three buttons goes below its label, in full width. */
   .hp-set-row:has(> .hp-seg) { flex-direction: column; align-items: stretch; gap: 8px; }
-  .hp-set-row > .hp-seg { align-self: stretch; display: flex; flex-wrap: nowrap; }
+  .hp-set-row > .hp-seg { align-self: stretch; display: flex; flex-wrap: nowrap; margin-left: 0; }
   .hp-set-row > .hp-seg > button { flex: 1; }
   /* A button next to a switch (Pick modes) goes below its label when both don't fit side by side. */
   .hp-set-row:has(> .hp-notice-ctl > .hp-btn) { flex-wrap: wrap; row-gap: 8px; }

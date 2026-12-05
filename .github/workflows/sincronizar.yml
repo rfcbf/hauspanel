@@ -1,7 +1,7 @@
 # Fork da casa: junta as novidades do HausPanel original (alpacalabs-de/hauspanel) na main
 # e publica uma versão (release) para o Marketplace do Home Assistant mostrar a atualização.
 #
-# - Roda a cada 6 horas, a cada push na main e à mão (Actions → Sincronizar com o original).
+# - Roda uma vez por dia, a cada push na main e à mão (Actions → Sincronizar com o original).
 # - Sem conflito e com os testes passando: envia a main juntada e cria a release
 #   v<versão do original>-casa.<n>.
 # - Com conflito, teste falhando ou envio recusado: não muda nada e abre (ou atualiza) uma issue
@@ -10,7 +10,7 @@ name: Sincronizar com o original
 
 on:
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "23 7 * * *"  # 04:23 em Brasília, antes da verificação das 9h
   push:
     branches: [main]
   workflow_dispatch:
