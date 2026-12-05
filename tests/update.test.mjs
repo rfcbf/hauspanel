@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIB } from "./fake.mjs";
 
-const { updateState, codeVersion } = await import(LIB + "update.js");
+const { updateState, codeVersion, codeBuild, servedBuild, buildState } = await import(LIB + "update.js");
 
 test("a screen with older code than Home Assistant runs is asked to reload", () => {
   assert.deepEqual(updateState("1.6.5", { running: "1.6.6", installed: "1.6.6" }), { kind: "reload", version: "1.6.6" });
@@ -38,4 +38,15 @@ test("old code kept alive past an update is asked to reload, even with the new c
   // Fresh page after the update: code and Home Assistant agree.
   const fresh = codeVersion("http://ha.local:8123/hauspanel_static/1.20.0-77aa00ff/hauspanel.js", "1.20.0");
   assert.equal(updateState(fresh, { running: "1.20.0", installed: "1.20.0" }, true), null);
+});
+
+test("fork da casa: build nova com a mesma versão pede recarga", () => {
+  assert.equal(codeBuild("https://ha/hauspanel_static/1.35.1-17fdcec4/lib/update.js"), "1.35.1-17fdcec4");
+  assert.equal(codeBuild("https://ha/local/x.js"), "");
+  const panels = { config: { config: {} }, hauspanel: { config: { _panel_custom: { module_url: "/hauspanel_static/1.35.1-aaaa1111/hauspanel.js" } } } };
+  assert.equal(servedBuild(panels), "1.35.1-aaaa1111");
+  assert.equal(servedBuild(undefined), "");
+  assert.deepEqual(buildState("1.35.1-17fdcec4", "1.35.1-aaaa1111"), { kind: "reload", version: "1.35.1-aaaa1111" });
+  assert.equal(buildState("1.35.1-17fdcec4", "1.35.1-17fdcec4"), null);
+  assert.equal(buildState("", "1.35.1-aaaa1111"), null);
 });

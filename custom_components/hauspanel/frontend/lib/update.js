@@ -4,6 +4,8 @@ import { h, icon } from "./util.js";
 import { t } from "./i18n.js";
 
 const HOUR = 3600e3;
+const MINUTE = 60e3;
+const IDLE = 60e3;
 const dismissed = (v) => { try { return sessionStorage.getItem("hauspanel.update.dismissed") === v; } catch { return false; } };
 const dismiss = (v) => { try { sessionStorage.setItem("hauspanel.update.dismissed", v); } catch { /* private mode */ } };
 
@@ -16,6 +18,28 @@ export function codeVersion(url, fallback = "") {
   const build = m ? decodeURIComponent(m[1]) : "";
   const v = /^(\d+\.\d+\.\d+[^-]*)-[0-9a-f]+$/.exec(build);
   return v ? v[1] : fallback;
+}
+
+/** Fork da casa: a build inteira ("1.35.1-17fdcec4") de um endereço `/hauspanel_static/<build>/…`. */
+export function codeBuild(url) {
+  const m = /\/hauspanel_static\/([^/?#]+)\//.exec(String(url || ""));
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+/** Fork da casa: a build que o Home Assistant serve agora, pelo endereço do painel registrado.
+ *  As releases da casa (v1.35.1-casa.N) mantêm a versão; só o hash da build muda. */
+export function servedBuild(panels) {
+  for (const p of Object.values(panels || {})) {
+    const b = codeBuild(p?.config?._panel_custom?.module_url);
+    if (b) return b;
+  }
+  return "";
+}
+
+/** Fork da casa: "reload" quando a tela roda uma build diferente da servida, mesmo com a versão igual. */
+export function buildState(mine, served) {
+  if (!mine || !served || mine === served) return null;
+  return { kind: "reload", version: served };
 }
 
 /** What to say, from the versions: "reload", "restart" or nothing. Exported for the tests. */
@@ -47,7 +71,21 @@ export function startUpdateCheck(ctx, root) {
       h("span", {}, t(reload ? "update_reload" : "update_restart", { v: state.version })), act, close);
     bar.hidden = false;
   };
+  // Fork da casa: uma tela parada (como a da Echo Show na parede) recarrega sozinha com a build nova;
+  // quem está mexendo vê a barra e decide. Parada = um minuto sem toque, clique ou tecla.
+  let lastUse = Date.now();
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) window.addEventListener(ev, () => { lastUse = Date.now(); }, { passive: true, capture: true });
+  const mine = codeBuild(import.meta.url);
+  let lastWs = 0;
   const check = async () => {
+    const b = buildState(mine, servedBuild(ctx.hass?.panels));
+    if (b) {
+      if (Date.now() - lastUse >= IDLE) { location.reload(); return; }
+      show(b);
+      return;
+    }
+    if (Date.now() - lastWs < HOUR) return;
+    lastWs = Date.now();
     try {
       const v = await ctx.hass.callWS({ type: "hauspanel/version" });
       show(updateState(ctx.version, v, !!ctx.hass.user?.is_admin));
@@ -56,5 +94,5 @@ export function startUpdateCheck(ctx, root) {
     }
   };
   setTimeout(check, 5000);
-  return setInterval(check, HOUR);
+  return setInterval(check, MINUTE);
 }
