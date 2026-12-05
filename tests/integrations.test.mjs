@@ -22,9 +22,11 @@ test("links: HACS to its repository, Home Assistant's own only for admins", () =
 });
 
 test("every entry has an area and a text in English and German", () => {
-  for (const [d, name, area] of KNOWN_INTEGRATIONS) {
+  // Fork da casa: um 5º campo pode apontar o texto de outra integração (Avisos do INMET usa o do DWD).
+  for (const [d, name, area, , text] of KNOWN_INTEGRATIONS) {
     assert.ok(name && INTG_AREAS.includes(area), d);
-    assert.ok(BUILTIN.en[`intg_${d}`] && BUILTIN.de[`intg_${d}`], d);
+    const key = text || `intg_${d}`;
+    assert.ok(BUILTIN.en[key] && BUILTIN.de[key], d);
   }
 });
 

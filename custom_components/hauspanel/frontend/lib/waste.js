@@ -6,7 +6,7 @@ import { hideMatcher } from "./model.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
 
-const WASTE = /abfall|m(ü|ue)ll|waste|trash|garbage|recycl|tonne|\bbin\b|bins|afval|d(é|e)chet|poubelle|basura|residuos|rifiuti|odpad|sopor|avfall/i;
+const WASTE = /abfall|m(ü|ue)ll|waste|trash|garbage|recycl|tonne|\bbin\b|bins|afval|d(é|e)chet|poubelle|basura|residuos|rifiuti|odpad|sopor|avfall|lixo|coleta|recicl/i; // lixo, coleta, recicl: fork da casa
 
 /**
  * The calendars and day-count sensors that tell about pickups. `hide` are HausPanel's hide rules

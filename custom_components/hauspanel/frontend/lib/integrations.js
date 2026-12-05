@@ -12,6 +12,8 @@ export const KNOWN_INTEGRATIONS = [
   ["reolink", "Reolink", "security", null],
   ["dwd_weather_warnings", "DWD Weather Warnings", "security", null],
   ["nina", "NINA", "security", null],
+  // Fork da casa: avisos do Brasil; o texto do que traz é o mesmo do DWD (5º campo).
+  ["avisos_inmet", "Avisos do INMET", "security", "rfcbf/ha-avisos-inmet", "intg_dwd_weather_warnings"],
   ["music_assistant", "Music Assistant", "media", null],
   ["immich", "Immich", "media", null],
   ["waste_collection_schedule", "Waste Collection Schedule", "household", "mampfes/hacs_waste_collection_schedule"],
@@ -26,7 +28,7 @@ export const INTG_AREAS = ["energy", "security", "media", "household", "car"];
 export function missingIntegrations(components, hidden = []) {
   const have = new Set(components || []);
   const skip = new Set(hidden || []);
-  return KNOWN_INTEGRATIONS.filter(([d]) => !have.has(d) && !skip.has(d)).map(([domain, name, area, repo]) => ({ domain, name, area, repo }));
+  return KNOWN_INTEGRATIONS.filter(([d]) => !have.has(d) && !skip.has(d)).map(([domain, name, area, repo, text]) => ({ domain, name, area, repo, text }));
 }
 
 /**
@@ -37,7 +39,7 @@ export function missingIntegrations(components, hidden = []) {
 export function asideIntegrations(components, hidden = []) {
   const have = new Set(components || []);
   const skip = new Set(hidden || []);
-  return KNOWN_INTEGRATIONS.filter(([d]) => !have.has(d) && skip.has(d)).map(([domain, name, area, repo]) => ({ domain, name, area, repo }));
+  return KNOWN_INTEGRATIONS.filter(([d]) => !have.has(d) && skip.has(d)).map(([domain, name, area, repo, text]) => ({ domain, name, area, repo, text }));
 }
 
 /** Where to get one: Home Assistant's add dialog (admins only) or the HACS repository on GitHub. */

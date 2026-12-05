@@ -1518,7 +1518,7 @@ export function openSettings(ctx) {
           setPref(ctx, "intgHidden", aside ? was.filter((d) => d !== it.domain) : [...new Set([...was, it.domain])]);
           setTimeout(draw, 80);
         });
-        const text = h("div", { class: "hp-qrow-text" }, h("b", {}, it.name), h("small", {}, `${t(`intg_${it.domain}`)} · ${it.repo ? "HACS" : "Home Assistant"}`));
+        const text = h("div", { class: "hp-qrow-text" }, h("b", {}, it.name), h("small", {}, `${t(it.text || `intg_${it.domain}`)} · ${it.repo ? "HACS" : "Home Assistant"}`));
         const inner = [h("span", { class: "hp-qrow-ic" }, icon(it.repo ? "mdi:github" : "mdi:home-assistant")), text, href ? icon("mdi:open-in-new", "hp-hint-go") : null, eye];
         if (!href) return h("div", { class: `hp-qrow ${aside ? "off" : ""}` }, ...inner);
         const a = h("a", { class: `hp-qrow hp-hint ${aside ? "off" : ""}`, href, target: it.repo ? "_blank" : "_self", rel: "noopener" }, ...inner);

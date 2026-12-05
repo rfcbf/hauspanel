@@ -8,6 +8,8 @@ import { t } from "./i18n.js";
 
 const DWD = "dwd_weather_warnings";
 const NINA = "nina";
+// Fork da casa: os Avisos do INMET (rfcbf/ha-avisos-inmet) usam os mesmos atributos do DWD.
+const INMET = "avisos_inmet";
 
 /** How many warnings one DWD sensor can list. Its attributes are numbered from 1 without gaps. */
 const MAX_DWD = 20;
@@ -100,8 +102,8 @@ function ninaWarnings(hass, id) {
  */
 export function warningInfo(hass, id) {
   const platform = hass?.entities?.[id]?.platform;
-  if (platform !== DWD && platform !== NINA) return null;
-  const list = platform === DWD ? dwdWarnings(hass.states?.[id]) : ninaWarnings(hass, id);
+  if (platform !== DWD && platform !== NINA && platform !== INMET) return null;
+  const list = platform === NINA ? ninaWarnings(hass, id) : dwdWarnings(hass.states?.[id]);
   return list.map((w, i) => ({ w, i })).sort((a, b) => b.w.level - a.w.level || a.i - b.i).map((x) => x.w);
 }
 
