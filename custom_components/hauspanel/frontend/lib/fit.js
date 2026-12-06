@@ -234,10 +234,10 @@ export const HEIGHTS = { normal: 1, low: 0.92, lower: 0.85 };
  * (only the height is worked out); otherwise the count that gives the most balanced cards. `scroll`: even the
  * lowest cards do not fit, so the page scrolls a little.
  */
-export function planTiles(items, W, H, { gap = 12, cols = 0, sepH = 0 } = {}) {
+export function planTiles(items, W, H, { gap = 12, cols = 0, sepH = 0, minW = MIN_W, minH = MIN_H, comfy = false } = {}) {
   if (!items.length || W <= 0 || H < MIN_H) return null;
   const cFrom = cols || Math.max(1, Math.floor((W + gap) / (MAX_W + gap)));
-  const cTo = cols || Math.max(cFrom, Math.floor((W + gap) / (MIN_W + gap)));
+  const cTo = cols || Math.max(cFrom, Math.floor((W + gap) / (minW + gap)));
   let best = null;
   for (let c = cFrom; c <= cTo; c++) {
     const w = (W - gap * (c - 1)) / c;
@@ -245,11 +245,17 @@ export function planTiles(items, W, H, { gap = 12, cols = 0, sepH = 0 } = {}) {
     // Separator rows are only as high as a heading (sepH, measured), the rest share what is left.
     const low = sepH > 0 ? seps.length : 0;
     const h = Math.min(MAX_H, (H - gap * (rows - 1) - low * sepH) / Math.max(1, rows - low));
-    if (h < MIN_H) continue;
+    if (h < minH) continue;
     const score = Math.min(w * 0.85, h); // balanced cards beat flat or skinny ones
     if (!best || score > best.score) best = { c, w, h, score };
   }
   // Too much for one screen: as small as sensible, then it scrolls a little.
+  // Fork da casa (comfy): quando não cabe com cartões de bom tamanho, eles ficam confortáveis e a página rola,
+  // em vez de virarem quadradinhos com o texto cortado (Echo Show com as câmeras no Início).
+  if (!best && comfy) {
+    const w = (W - gap * (cTo - 1)) / cTo;
+    return { c: cTo, w, h: Math.max(minH, Math.min(MAX_H, w * 0.82)), scroll: true };
+  }
   if (!best) return { c: cTo, w: (W - gap * (cTo - 1)) / cTo, h: MIN_H, scroll: true };
   return { c: best.c, w: best.w, h: best.h, scroll: false };
 }
@@ -320,7 +326,8 @@ export function fitToScreen(main, { editing = false, size = "auto", height = "no
   const H = spaceFor(scroller, grid);
   const items = gridItems(grid);
   const sep = grid.querySelector(":scope > .hp-sep");
-  const best = planTiles(items, W, H, { gap, cols: n, sepH: sep ? sep.getBoundingClientRect().height : 0 });
+  // Fork da casa: "Preencher a tela" não encolhe os cartões abaixo de 150×112 px; se não couber, a página rola.
+  const best = planTiles(items, W, H, { gap, cols: n, sepH: sep ? sep.getBoundingClientRect().height : 0, minW: 150, minH: 112, comfy: true });
   if (!best) return;
 
   grid.style.gridTemplateColumns = `repeat(${best.c}, minmax(0, 1fr))`;

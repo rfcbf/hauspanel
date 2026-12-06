@@ -148,3 +148,13 @@ test("A194: separator rows are low, so a separator takes no more room than a hea
   assert.ok(low.h > plain.h, `${low.h} > ${plain.h}`);
   assert.ok(Math.abs(low.h * 4 + 24 * 2 + 12 * 5 - 700) < 1 || low.h === 260, "four tile rows and two separator rows fill the height");
 });
+
+test("fork da casa: com comfy, sem espaço os cartões não encolhem abaixo do mínimo e a página rola", () => {
+  // 20 cômodos em 900×264 px (Echo Show com as câmeras no Início).
+  const p = planTiles(cards(20), 900, 264, { gap: 12, minW: 150, minH: 112, comfy: true });
+  assert.equal(p.scroll, true);
+  assert.ok(p.w >= 150, `largura ${p.w}`);
+  assert.ok(p.h >= 112, `altura ${p.h}`);
+  // Sem comfy fica como antes: o menor possível.
+  assert.equal(planTiles(cards(20), 900, 264, { gap: 12 }).h, 80);
+});
