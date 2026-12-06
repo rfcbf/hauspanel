@@ -230,7 +230,10 @@ function statusPill(ctx, id, { byRoom = false } = {}) {
     // Room on top, name and state under it, so two windows both called "Window" can be told apart.
     const lbl = secLabel(hass, ctx.model, id);
     name.textContent = byRoom ? roomLabel(ctx, id) : lbl.room || lbl.name;
-    state.textContent = !byRoom && lbl.room ? `${lbl.name} · ${txt}` : txt;
+    // Fork da casa: na lista por cômodo, o nome também vai embaixo ("Fumaça · Não detectado"), senão
+    // dois detectores da mesma cozinha ficam iguais.
+    state.textContent = byRoom ? (lbl.name && lbl.name !== name.textContent ? `${lbl.name} · ${txt}` : txt)
+      : lbl.room ? `${lbl.name} · ${txt}` : txt;
     el.classList.toggle("alert", isAlert(hass, id));
     el.classList.toggle("ok", !isAlert(hass, id) && !isUnavailable(st));
     el.classList.toggle("unavail", isUnavailable(st));
