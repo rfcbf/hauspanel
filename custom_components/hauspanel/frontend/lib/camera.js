@@ -52,6 +52,16 @@ export function safeToken(st, now = Date.now()) {
 }
 
 /** Snapshot URL with a cache buster, so the picture actually changes. Empty while the token may be dead. */
+/**
+ * Fork da casa: o nome de uma câmera para mostrar. Câmeras como as da UniFi Protect se chamam todas
+ * "High resolution channel"; o nome do aparelho ("Cozinha 01", "Hall") é o que diz qual é qual.
+ */
+export function camLabel(hass, id, fallback = () => entityName(hass, id)) {
+  const e = hass.entities?.[id];
+  const dev = e?.device_id && hass.devices?.[e.device_id];
+  return dev?.name_by_user || dev?.name || fallback();
+}
+
 export function snapshotUrl(st, now = Date.now()) {
   const pic = st?.attributes.entity_picture;
   if (!pic) return "";
@@ -555,7 +565,7 @@ export function openCameraFull(ctx, entityId, list = [entityId], { title: headin
   const thumb = (id) => {
     if (thumbs.has(id)) return thumbs.get(id);
     const img = h("img", { class: "hp-cam-still", alt: "" });
-    const b = h("button", { class: "hp-camfull-thumb", dataset: { id } }, img, h("span", {}, entityName(ctx.hass, id, areaName(id))));
+    const b = h("button", { class: "hp-camfull-thumb", dataset: { id } }, img, h("span", {}, camLabel(ctx.hass, id, () => entityName(ctx.hass, id, areaName(id)))));
     b.refresh = () => {
       const st = ctx.hass.states[id];
       b.classList.toggle("unavail", !st || st.state === "unavailable");
@@ -587,7 +597,7 @@ export function openCameraFull(ctx, entityId, list = [entityId], { title: headin
     idx = (i + cams.length) % cams.length;
     const id = cams[idx];
     const st = ctx.hass.states[id];
-    title.textContent = subtitle || entityName(ctx.hass, id, areaName(id));
+    title.textContent = subtitle || camLabel(ctx.hass, id, () => entityName(ctx.hass, id, areaName(id)));
     controls = camControlEls(ctx, id);
     ctlBox.replaceChildren(...[controls.pad, controls.chips].filter(Boolean));
     player?.stop();

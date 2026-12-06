@@ -1,7 +1,7 @@
 // Widgets for the left panel of the Sidebar layout: weather, what's coming up, home status, scenes, room list, cameras.
 // Each one can be switched on or off in Settings → Layout.
 import { h, icon, formatNumber, formatTime, formatDate, sameDay, addDays, startOfDay, entityName } from "./util.js";
-import { liveVideo, snapshotUrl, trackAspect, openCameraFull } from "./camera.js";
+import { liveVideo, snapshotUrl, trackAspect, openCameraFull, camLabel } from "./camera.js";
 import { WEATHER_ICONS } from "./domains.js";
 import { openWeather } from "./weather.js";
 import { openCalendar } from "./agenda.js";
@@ -44,7 +44,7 @@ export function camerasWidget(ctx, ids, cls = "hp-side-cams") {
     const url = snapshotUrl(st);
     if (url) still.src = url;
     const cam = h("div", { class: "hp-side-cam", role: "button", tabindex: "0", dataset: { key: id } }, still,
-      h("span", { class: "hp-side-cam-name" }, entityName(ctx.hass, id)),
+      h("span", { class: "hp-side-cam-name" }, camLabel(ctx.hass, id)),
       // Shows only while frames really arrive (the live picture marks itself "playing").
       h("span", { class: "hp-pr-badge hp-side-cam-live" }, h("i"), t("live")));
     // The frame takes the camera's shape: from the still first, from the live picture once it runs.
