@@ -619,6 +619,10 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
   border: 1px solid var(--hp-border); color: var(--hp-text); z-index: 4; flex: none; }
 .hp-side-handle ha-icon { --mdc-icon-size: 18px; }
 .hp-side-panel .hp-side-handle { position: absolute; top: 50%; right: -12px; margin-top: -18px; }
+/* Fork da casa: a barra lateral só rola para cima e para baixo. A alça de recolher saía 12 px para fora
+   e fazia a barra rolar de lado; agora fica dentro da borda. */
+.hp-side-panel { overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; }
+.hp-side-panel .hp-side-handle { right: 4px; }
 .hp-side-mini .hp-clock { font-size: 28px; font-weight: 600; }
 .hp-side-tabs { margin: 10px 0 0; flex: none; }
 .hp-dock[hidden] { display: none !important; }
