@@ -82,7 +82,10 @@ export function openSheet(ctx, { title, subtitle, cls = "", content, onClose, ac
     head,
     updaters: [],
     update(hass) {
+      // Fork da casa: uma atualização que refaz o conteúdo não mexe na rolagem de quem está lendo o popup.
+      const top = body.scrollTop;
       api.updaters.forEach((u) => u(hass));
+      if (top && body.scrollTop !== top) body.scrollTop = top;
     },
     // Only once: a tap on the layer while it fades out must not close a second time and run onClose twice.
     close: once(() => {

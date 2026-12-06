@@ -220,7 +220,10 @@ export function openSecurityOverview(ctx, openClassic) {
     // Open first, as red rows; the closed ones as a calm list.
     const open = watch.filter((id) => isAlert(hs, id));
     const closed = watch.filter((id) => !isAlert(hs, id));
-    openBox.replaceChildren(...open.map((id) => {
+    // Fork da casa: as linhas só são refeitas quando algo nelas muda. Refazer a cada atualização da casa
+    // (várias por segundo) fazia o Safari perder a rolagem do popup e voltar para o topo.
+    const openSig = open.map((id) => { const l = secLabel(hs, ctx.model, id); return [id, windowState(hs, id), l.room, l.name, since(hs.states[id].last_changed), blocking.has(id)].join("|"); }).join(";");
+    if (openSig !== openBox.dataset.sig) openBox.dataset.sig = openSig, openBox.replaceChildren(...open.map((id) => {
       const d = domainOf(id);
       // A tilted window says so, in a calmer colour, like in the room popup (#95).
       const tilted = windowState(hs, id) === "tilted";
@@ -244,7 +247,8 @@ export function openSecurityOverview(ctx, openClassic) {
     banBig.textContent = smokeOn.length ? hazardInfo(hs, s.smoke).alarm : bad ? openCountText(bad, open.filter((id) => windowState(hs, id) === "tilted").length) : t("sec_all_closed");
     banSub.textContent = bad ? [...smokeOn, ...open].map((id) => nameOf(hs, id)).join(" · ") : t("sec_all_closed_sub");
     closedHead.replaceChildren(h("span", {}, open.length ? t("ov_rest_closed") : t("ov_watched_label")), h("span", { class: "avg" }, `${closed.length}/${watch.length}`));
-    closedBox.replaceChildren(...closed.map((id) => {
+    const closedSig = closed.map((id) => [id, isAllowedOpen(hs, id), nameOf(hs, id), secIcon(hs, id, false)].join("|")).join(";");
+    if (closedSig !== closedBox.dataset.sig) closedBox.dataset.sig = closedSig, closedBox.replaceChildren(...closed.map((id) => {
       const d = domainOf(id);
       const ok = isAllowedOpen(hs, id);
       const el = ok
