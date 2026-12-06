@@ -622,7 +622,15 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 /* Fork da casa: a barra lateral só rola para cima e para baixo. A alça de recolher saía 12 px para fora
    e fazia a barra rolar de lado; agora fica dentro da borda. */
 .hp-side-panel { overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; }
-.hp-side-panel .hp-side-handle { right: 4px; }
+/* Fork da casa: a alça de recolher mora fora do painel, num contêiner que não rola. Fica parada no meio
+   da altura, metade no vão entre o painel e a tela, sem cobrir os itens. */
+.hp-side-col { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hp-side-col > .hp-side-panel { flex: 1 1 auto; min-height: 0; }
+.hp-side-col > .hp-side-handle { position: absolute; top: 50%; right: -12px; margin-top: -18px; }
+@container (max-width: 640px) { .hp-side-col { display: none; } }
+/* Fork da casa: na barra lateral, um aviso por linha, com o texto inteiro em até duas linhas. */
+.hp-side-panel .hp-spill-row.compact { grid-template-columns: minmax(0, 1fr); }
+.hp-side-panel .hp-spill-row.compact .hp-spill-text :is(b, small) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: break-word; }
 .hp-side-mini .hp-clock { font-size: 28px; font-weight: 600; }
 .hp-side-tabs { margin: 10px 0 0; flex: none; }
 .hp-dock[hidden] { display: none !important; }

@@ -1618,8 +1618,10 @@ function sideLayout(ctx, selected, main, opts) {
   };
   if (sideShownOn(side, ctx.tab) && !folded) {
     const panel = sidePanel(ctx, selected, opts);
-    panel.append(handle(true));
-    return h("div", { class: "hp-layout hp-layout-sidebar" }, panel, main);
+    // Fork da casa: a alça fica fora do painel, num contêiner que não rola, então não anda junto com a
+    // rolagem nem cobre os itens de dentro.
+    const col = h("div", { class: "hp-side-col" }, panel, handle(true));
+    return h("div", { class: "hp-layout hp-layout-sidebar" }, col, main);
   }
   const clock = h("div", { class: "hp-clock" });
   clock.update = (hass) => { clock.textContent = formatTime(hass, new Date()); };
