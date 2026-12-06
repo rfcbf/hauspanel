@@ -31,6 +31,17 @@ export function sideEvents(events, now, { max = 4, days = 14 } = {}) {
 }
 
 /** The chosen cameras that exist, in their order. */
+/**
+ * Fork da casa: câmeras ligadas e onde ficam (barra lateral ou Início) são de cada tela, como o layout.
+ * Enquanto uma tela não escolheu, vale o que está nas configurações do painel.
+ */
+export function camSetup(settings) {
+  const side = { ...SIDE_DEFAULTS, ...(settings?.s?.side || {}) };
+  const dev = settings?.device || {};
+  return { on: typeof dev.sideCamera === "boolean" ? dev.sideCamera : !!side.camera,
+    place: ["side", "home"].includes(dev.camPlace) ? dev.camPlace : side.camPlace === "home" ? "home" : "side" };
+}
+
 export function sideCameras(hass, side) {
   return [...new Set(Array.isArray(side?.cameras) ? side.cameras : [])].filter((id) => typeof id === "string" && id.startsWith("camera.") && hass.states[id]);
 }
@@ -154,7 +165,8 @@ export function sideWidgets(ctx, { statusBlock, roomNav, selected, scenes, onNow
   if (on.rooms || needRooms) parts.push(roomNav(ctx, selected, { overview: true }));
   // Cameras last, live; the panel scrolls when they do not fit.
   // Fork da casa: com o lugar "Início", as câmeras vão para a tela Início, antes dos cômodos.
-  const cams = on.camera && on.camPlace !== "home" ? sideCameras(ctx.hass, on) : [];
+  const cam = camSetup(ctx.settings);
+  const cams = cam.on && cam.place !== "home" ? sideCameras(ctx.hass, on) : [];
   if (cams.length) parts.push(camerasWidget(ctx, cams));
   for (const p of parts) if (p.sideRefresh) ctx.live.push(p);
   const out = [];

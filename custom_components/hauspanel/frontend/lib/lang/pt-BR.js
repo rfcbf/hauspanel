@@ -529,6 +529,7 @@ export default {
   side_hide_on_hint: "Nestas páginas o conteúdo ocupa toda a largura, como Segurança para câmeras grandes.",
   side_rooms: "Lista de cômodos",
   side_scenes_size: "Botões de cena",
+  side_cams_device: "Só nesta tela. As câmeras escolhidas e a ordem valem para todas.",
   side_cams_place: "Onde ficam as câmeras",
   side_cams_side: "Barra lateral",
   side_cams_home: "Início, antes dos cômodos",

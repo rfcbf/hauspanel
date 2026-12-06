@@ -11,7 +11,7 @@ import { MEDIA, entityIcon, stateText, isShade, confirmFirst } from "./domains.j
 import { watchSepRows } from "./fit.js";
 import { sortable } from "./drag.js";
 import { t, currentLang } from "./i18n.js";
-import { sideWidgets, sideShownOn, sideFolded, SIDE_DEFAULTS, sideCameras, camerasWidget } from "./sidepanel.js";
+import { sideWidgets, sideShownOn, sideFolded, SIDE_DEFAULTS, sideCameras, camerasWidget, camSetup } from "./sidepanel.js";
 import { openCalendar } from "./agenda.js";
 import { openLightSheet, openClimateSheet, openEnergySheet, openMaintenanceSheet, maintenanceItems } from "./catsheets.js";
 import { openSecuritySheet, openSecurity, openText } from "./securityview.js";
@@ -1733,7 +1733,8 @@ const sideScenes = (ctx) => ({ ...SIDE_DEFAULTS, ...(ctx.settings.s.side || {}) 
 /** Fork da casa: as câmeras escolhidas para a barra lateral, ao vivo e lado a lado no Início, antes dos cômodos. */
 function homeCams(ctx) {
   const side = { ...SIDE_DEFAULTS, ...(ctx.settings.s.side || {}) };
-  if (!side.camera || side.camPlace !== "home") return null;
+  const cam = camSetup(ctx.settings);
+  if (!cam.on || cam.place !== "home") return null;
   const ids = sideCameras(ctx.hass, side);
   if (!ids.length) return null;
   return h("section", { class: "hp-home-camsec" }, h("div", { class: "hp-label hp-home-label" }, t("cameras")), camerasWidget(ctx, ids, "hp-home-cams"));

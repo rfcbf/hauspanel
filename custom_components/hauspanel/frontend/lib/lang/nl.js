@@ -371,6 +371,7 @@ export default {
   side_panel: "Zijpaneel",
   side_panel_hint: "Extra's in de linkerkolom van de paneelindeling. Bij Kamers toont het in plaats daarvan de kamerlijst.", side_tabs: "Tabbladen in de zijbalk", side_tabs_hint: "De tabbladen staan in de zijbalk en de balk onderaan verdwijnt. In bewerkmodus komt hij terug om te sorteren.", side_hide_on: "Zijbalk verbergen op", side_hide_on_hint: "Op deze pagina's krijgt de inhoud de volle breedte, zoals Beveiliging voor grote camera's.",
   side_rooms: "Kamerlijst",
+  side_cams_device: "Alleen dit scherm. De gekozen camera's en hun volgorde gelden overal.",
   side_cams_place: "Waar de camera's staan",
   side_cams_side: "Zijbalk",
   side_cams_home: "Start, boven de kamers",

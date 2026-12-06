@@ -2,7 +2,7 @@
 import { h, icon, toggleSwitch, domainOf, entityName } from "./util.js";
 import { openSheet, confirmDialog, addDialog } from "./dialogs.js";
 import { LAYOUTS, CAT_DEFAULTS, ONNOW_MAX } from "./layouts.js";
-import { SIDE_DEFAULTS, AGENDA_MAX, AGENDA_DAYS, sideCameras } from "./sidepanel.js";
+import { SIDE_DEFAULTS, AGENDA_MAX, AGENDA_DAYS, sideCameras, camSetup } from "./sidepanel.js";
 import { CAMS_PER_PAGE } from "./securitypanel.js";
 import { candidateEntities, hideMatcher, labelsOf } from "./model.js";
 import { t } from "./i18n.js";
@@ -583,7 +583,11 @@ export function openSettings(ctx) {
         for (const [k, ic, label] of [["weather", "mdi:weather-partly-cloudy", t("weather")], ["agenda", "mdi:calendar-blank-outline", t("upcoming")],
           ["status", "mdi:home-outline", t("home_status")], ["scenes", "mdi:palette-outline", t("scenes")], ["onnow", "mdi:lightbulb-on-outline", t("on_now")],
           ["rooms", "mdi:format-list-bulleted", t("side_rooms")], ["camera", "mdi:cctv", t("cameras")]]) {
-          rows.push(row(h("span", {}, icon(ic), " ", label), toggleSwitch(!!side[k], () => setSide({ [k]: !side[k] }))));
+          // Fork da casa: as câmeras ligam e desligam só nesta tela.
+          const cam = camSetup(S);
+          rows.push(row(h("span", {}, icon(ic), " ", label), k === "camera"
+            ? toggleSwitch(cam.on, () => { S.setDevice("sideCamera", !cam.on); draw(); })
+            : toggleSwitch(!!side[k], () => setSide({ [k]: !side[k] })), k === "camera" ? t("side_cams_device") : undefined));
           // Scenes: two small buttons per row, or one large one with the whole name.
           if (k === "scenes" && side.scenes) {
             rows.push(row(t("side_scenes_size"), h("div", { class: "hp-seg" }, [[false, t("side_scenes_small")], [true, t("side_scenes_big")]].map(([v, label2]) => {
@@ -602,11 +606,11 @@ export function openSettings(ctx) {
             rows.push(row(t("side_agenda_count"), seg("agendaMax", AGENDA_MAX, (v) => (v ? String(v) : t("automatic"))), t("side_agenda_hint")));
             rows.push(row(t("side_agenda_days"), seg("agendaDays", AGENDA_DAYS, (v) => (v === 1 ? t("today") : t("maint_days", { n: v })))));
           }
-          if (k === "camera" && side.camera) {
+          if (k === "camera" && cam.on) {
             // Fork da casa: onde as câmeras aparecem, na barra lateral ou no Início, antes dos cômodos.
             rows.push(row(t("side_cams_place"), h("div", { class: "hp-seg" }, [["side", t("side_cams_side")], ["home", t("side_cams_home")]].map(([v, label2]) => {
-              const b = h("button", { class: (side.camPlace || "side") === v ? "active" : "" }, label2);
-              b.addEventListener("click", () => setSide({ camPlace: v }));
+              const b = h("button", { class: cam.place === v ? "active" : "" }, label2);
+              b.addEventListener("click", () => { S.setDevice("camPlace", v); draw(); });
               return b;
             }))));
             rows.push(sideCamsPick(side, setSide));

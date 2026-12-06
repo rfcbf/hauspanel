@@ -371,6 +371,7 @@ export default {
   side_panel: "Panneau latéral",
   side_panel_hint: "Extras dans la colonne de gauche de la disposition Panneau. Dans Pièces, la liste des pièces s'affiche à la place.", side_tabs: "Onglets dans la barre latérale", side_tabs_hint: "Les onglets passent dans la barre latérale et la barre du bas disparaît. En mode édition, elle revient pour trier.", side_hide_on: "Masquer la barre latérale sur", side_hide_on_hint: "Sur ces pages, le contenu prend toute la largeur, comme Sécurité pour de grandes caméras.",
   side_rooms: "Liste des pièces",
+  side_cams_device: "Cet écran seulement. Les caméras choisies et leur ordre valent pour tous.",
   side_cams_place: "Emplacement des caméras",
   side_cams_side: "Barre latérale",
   side_cams_home: "Accueil, avant les pièces",

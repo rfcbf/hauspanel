@@ -371,6 +371,7 @@ export default {
   side_panel: "Sidopanel",
   side_panel_hint: "Extra innehåll i vänsterkolumnen i panellayouten. På Rum visas rumslistan istället.", side_tabs: "Flikar i sidofältet", side_tabs_hint: "Flikarna hamnar i sidofältet och listen längst ner försvinner. I redigeringsläget kommer den tillbaka för sortering.", side_hide_on: "Dölj sidofältet på", side_hide_on_hint: "På de här sidorna tar innehållet hela bredden, som Säkerhet för stora kameror.",
   side_rooms: "Rumslista",
+  side_cams_device: "Bara på den här skärmen. Valda kameror och deras ordning gäller överallt.",
   side_cams_place: "Var kamerorna visas",
   side_cams_side: "Sidofält",
   side_cams_home: "Start, ovanför rummen",

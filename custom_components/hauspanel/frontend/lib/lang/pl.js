@@ -371,6 +371,7 @@ export default {
   side_panel: "Panel boczny",
   side_panel_hint: "Dodatki w lewej kolumnie układu Panel. W Pomieszczeniach pokazuje zamiast tego listę pomieszczeń.", side_tabs: "Karty na pasku bocznym", side_tabs_hint: "Karty są na pasku bocznym, a dolny pasek znika. W trybie edycji wraca do sortowania.", side_hide_on: "Ukryj pasek boczny na", side_hide_on_hint: "Na tych stronach treść zajmuje całą szerokość, np. Zabezpieczenia dla dużych kamer.",
   side_rooms: "Lista pomieszczeń",
+  side_cams_device: "Tylko na tym ekranie. Wybrane kamery i ich kolejność obowiązują wszędzie.",
   side_cams_place: "Gdzie są kamery",
   side_cams_side: "Pasek boczny",
   side_cams_home: "Start, nad pokojami",

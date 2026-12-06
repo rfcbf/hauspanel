@@ -371,6 +371,7 @@ export default {
   side_panel: "Barra lateral",
   side_panel_hint: "Extras na coluna esquerda do esquema Painel. Em Divisões mostra antes a lista de divisões.", side_tabs: "Separadores na barra lateral", side_tabs_hint: "Os separadores ficam na barra lateral e a barra de baixo desaparece. No modo de edição volta para ordenar.", side_hide_on: "Ocultar a barra lateral em", side_hide_on_hint: "Nestas páginas o conteúdo ocupa toda a largura, como Segurança para câmaras grandes.",
   side_rooms: "Lista de divisões",
+  side_cams_device: "Só neste ecrã. As câmaras escolhidas e a ordem valem para todos.",
   side_cams_place: "Onde ficam as câmaras",
   side_cams_side: "Barra lateral",
   side_cams_home: "Início, antes das divisões",

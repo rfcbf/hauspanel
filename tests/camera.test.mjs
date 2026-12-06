@@ -213,3 +213,13 @@ test("camera controls from another device: a Reolink camera shown through Frigat
   assert.equal(controlDevice(hass, "camera.frigate_drive", { "camera.frigate_drive": "gone" }), "frig");
   assert.deepEqual(controlDevices(hass), [{ id: "reo", name: "Drive PTZ" }]);
 });
+
+test("fork da casa: câmeras ligadas e o lugar são de cada tela, com o painel como padrão", async () => {
+  const { camSetup } = await import(`${LIB}sidepanel.js`);
+  const panel = { s: { side: { camera: true, camPlace: "home" } }, device: {} };
+  assert.deepEqual(camSetup(panel), { on: true, place: "home" });
+  assert.deepEqual(camSetup({ ...panel, device: { sideCamera: false } }), { on: false, place: "home" });
+  assert.deepEqual(camSetup({ ...panel, device: { camPlace: "side" } }), { on: true, place: "side" });
+  assert.deepEqual(camSetup({ s: { side: {} }, device: { camPlace: "x" } }), { on: false, place: "side" });
+  assert.deepEqual(camSetup(undefined), { on: false, place: "side" });
+});

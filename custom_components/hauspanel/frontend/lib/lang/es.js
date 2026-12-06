@@ -371,6 +371,7 @@ export default {
   side_panel: "Panel lateral",
   side_panel_hint: "Extras en la columna izquierda del diseño Panel. En Habitaciones muestra la lista de habitaciones.", side_tabs: "Pestañas en la barra lateral", side_tabs_hint: "Las pestañas pasan a la barra lateral y la barra inferior desaparece. En modo edición vuelve para ordenar.", side_hide_on: "Ocultar la barra lateral en", side_hide_on_hint: "En estas páginas el contenido ocupa todo el ancho, como Seguridad para cámaras grandes.",
   side_rooms: "Lista de habitaciones",
+  side_cams_device: "Solo en esta pantalla. Las cámaras elegidas y su orden valen para todas.",
   side_cams_place: "Dónde van las cámaras",
   side_cams_side: "Barra lateral",
   side_cams_home: "Inicio, antes de las habitaciones",

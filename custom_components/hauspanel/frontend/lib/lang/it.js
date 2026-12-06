@@ -371,6 +371,7 @@ export default {
   side_panel: "Pannello laterale",
   side_panel_hint: "Extra nella colonna a sinistra del layout Pannello. Nelle Stanze mostra invece l'elenco delle stanze.", side_tabs: "Schede nella barra laterale", side_tabs_hint: "Le schede stanno nella barra laterale e la barra in basso sparisce. In modifica torna per ordinarle.", side_hide_on: "Nascondi la barra laterale su", side_hide_on_hint: "Su queste pagine il contenuto occupa tutta la larghezza, come Sicurezza per telecamere grandi.",
   side_rooms: "Elenco stanze",
+  side_cams_device: "Solo su questo schermo. Le telecamere scelte e il loro ordine valgono per tutti.",
   side_cams_place: "Dove vanno le telecamere",
   side_cams_side: "Barra laterale",
   side_cams_home: "Home, prima delle stanze",
