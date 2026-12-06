@@ -467,8 +467,12 @@ export function roomPresence(hass, area, tracked) {
   // a sensor whose device also has a device tracker doesn't count.
   const moving = tracked || trackedDevices(hass);
   const bins = (area?.all || []).filter((id) => id.startsWith("binary_sensor.") && !moving.has(hass.entities?.[id]?.device_id));
-  const presence = bins.filter((id) => ["occupancy", "presence"].includes(kind(id)));
-  const ids = (presence.length ? presence : bins.filter((id) => kind(id) === "motion")).filter(live);
+  // Fork da casa: as zonas do Frigate (porta de entrada, hall) são uma câmera vendo alguém passar, não um sensor
+  // de presença do cômodo; contam junto com os de movimento. E um sensor de presença fora do ar (unknown)
+  // não tira os de movimento do cômodo: vale o de presença que estiver respondendo.
+  const camZone = (id) => hass.entities?.[id]?.platform === "frigate";
+  const presence = bins.filter((id) => ["occupancy", "presence"].includes(kind(id)) && !camZone(id)).filter(live);
+  const ids = presence.length ? presence : bins.filter((id) => kind(id) === "motion" || (camZone(id) && kind(id) === "occupancy")).filter(live);
   if (!ids.length) return null;
   const on = ids.some((id) => hass.states[id].state === "on");
   const since = Math.max(...ids.map((id) => Date.parse(hass.states[id].last_changed || "") || 0));

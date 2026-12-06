@@ -151,7 +151,8 @@ test("presence: occupancy sensors count, a motion sensor in the same room is lef
   assert.equal(office.on, true, "presence says someone is there, the dropped-off motion sensor doesn't count");
   assert.deepEqual(office.ids, ["binary_sensor.office_presence"]);
   assert.equal(roomPresence(hass, area(["binary_sensor.hall_motion"])).on, false, "motion only where there is no presence sensor");
-  assert.equal(roomPresence(hass, area(["binary_sensor.attic_presence", "binary_sensor.attic_motion"])), null, "an unavailable presence sensor still rules out motion");
+  // Fork da casa: um sensor de presença fora do ar não tira os de movimento do cômodo.
+  assert.deepEqual(roomPresence(hass, area(["binary_sensor.attic_presence", "binary_sensor.attic_motion"])).ids, ["binary_sensor.attic_motion"], "an unavailable presence sensor leaves motion in");
   assert.equal(roomPresence(hass, area([])), null, "no sensor, nothing to say");
 });
 
@@ -727,4 +728,18 @@ test("A167: hidden entities only on request, diagnostics never (#110)", async ()
   assert.ok(!plain.includes("zone.home") && !withHidden.includes("zone.home"));
   // And asking for hidden can only ever add to the list, never take away.
   for (const id of plain) assert.ok(withHidden.includes(id), id);
+});
+
+test("fork da casa: zonas do Frigate contam como movimento, não como presença do cômodo", async () => {
+  const { roomPresence } = await import(LIB + "model.js");
+  const hass = fakeHass({
+    entities: { "binary_sensor.hall_person_occupancy": { platform: "frigate" }, "binary_sensor.sala_movimento": { platform: "unifiprotect" } },
+    states: {
+      "binary_sensor.hall_person_occupancy": { state: "off", last_changed: "2026-12-06T10:00:00Z", attributes: { device_class: "occupancy" } },
+      "binary_sensor.sala_movimento": { state: "on", last_changed: "2026-12-06T10:05:00Z", attributes: { device_class: "motion" } },
+    },
+  });
+  const r = roomPresence(hass, { all: ["binary_sensor.hall_person_occupancy", "binary_sensor.sala_movimento"] });
+  assert.equal(r.on, true);
+  assert.deepEqual(r.ids.sort(), ["binary_sensor.hall_person_occupancy", "binary_sensor.sala_movimento"]);
 });
