@@ -384,6 +384,20 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 .hp-camfull-actions { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 14px; padding: 40px 20px max(22px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.6)); }
 .hp-camfull-act { display: inline-flex; align-items: center; gap: 10px; height: 60px; padding: 0 28px; border-radius: 30px; border: 0; font: inherit; font-size: 17px; font-weight: 600; background: rgba(255,255,255,.92); color: #1c1c1e; cursor: pointer; }
 .hp-camfull-act ha-icon { --mdc-icon-size: 24px; }
+/* Fork da casa: as outras câmeras numa faixa embaixo da tela cheia; a imagem grande fica acima dela. */
+.hp-camfull.has-strip .hp-camfull-stage { bottom: 128px; }
+.hp-camfull.has-strip .hp-camfull-ctl { bottom: 144px; }
+.hp-camfull.has-strip .hp-camfull-nav { top: calc(50% - 64px); }
+.hp-camfull-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 128px; z-index: 3; display: flex; gap: 10px; padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+  box-sizing: border-box; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; overscroll-behavior-x: contain; background: #0b0d10;
+  scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
+.hp-camfull-strip::-webkit-scrollbar { height: 5px; }
+.hp-camfull-strip::-webkit-scrollbar-thumb { background: rgba(255,255,255,.25); border-radius: 3px; }
+.hp-camfull-thumb { position: relative; flex: none; height: 100%; aspect-ratio: 16 / 9; padding: 0; border: 1px solid rgba(255,255,255,.15); border-radius: 12px; overflow: hidden; background: #000; cursor: pointer; }
+.hp-camfull-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hp-camfull-thumb span { position: absolute; left: 8px; right: 8px; bottom: 5px; font: 500 12px/1.2 inherit; font-family: inherit; color: #fff; text-align: left; text-shadow: 0 1px 3px rgba(0,0,0,.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-camfull-thumb.unavail { opacity: .45; }
+.hp-camfull-thumb:active { transform: scale(.97); }
 .hp-camfull-act.armed { background: var(--hp-accent); color: var(--hp-acc-text); animation: hp-armed 1s ease-in-out infinite alternate; }
 .hp-camfull-act.done { background: #5bd18b; color: #0e2a19; }
 .hp-cam-still, .hp-cam-live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

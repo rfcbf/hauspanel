@@ -547,6 +547,38 @@ export function openCameraFull(ctx, entityId, list = [entityId], { title: headin
   let player = null;
   let snapTimer = null;
   let idle = null;
+  // Fork da casa: com mais de uma câmera (e sem botões de campainha ou babá), as outras ficam numa faixa
+  // embaixo, em fotos que se renovam a cada 10 s; um toque numa delas troca a câmera grande.
+  const useStrip = cams.length > 1 && !actions.length;
+  const strip = h("div", { class: "hp-camfull-strip" });
+  const thumbs = new Map();
+  const thumb = (id) => {
+    if (thumbs.has(id)) return thumbs.get(id);
+    const img = h("img", { class: "hp-cam-still", alt: "" });
+    const b = h("button", { class: "hp-camfull-thumb", dataset: { id } }, img, h("span", {}, entityName(ctx.hass, id, areaName(id))));
+    b.refresh = () => {
+      const st = ctx.hass.states[id];
+      b.classList.toggle("unavail", !st || st.state === "unavailable");
+      const u = snapshotUrl(st);
+      if (u && img.getAttribute("src") !== u) img.src = u;
+    };
+    b.addEventListener("click", (e) => { e.stopPropagation(); show(cams.indexOf(id)); wake(); });
+    thumbs.set(id, b);
+    return b;
+  };
+  const drawStrip = () => {
+    if (!useStrip) return;
+    const els = cams.filter((_, j) => j !== idx).map(thumb);
+    strip.replaceChildren(...els);
+    els.forEach((b) => b.refresh());
+    strip.scrollLeft = 0;
+  };
+  let thumbTimer = null;
+  if (useStrip) {
+    root.classList.add("has-strip");
+    root.append(strip);
+    thumbTimer = setInterval(() => strip.childNodes.forEach((b) => b.refresh?.()), SNAPSHOT_EVERY);
+  }
   // Pan, tilt, presets, light and siren of the camera on show (#80), over the picture; they fade with the bar.
   const ctlBox = h("div", { class: "hp-camfull-ctl" });
   root.append(ctlBox);
@@ -583,6 +615,7 @@ export function openCameraFull(ctx, entityId, list = [entityId], { title: headin
         if (player !== p || ++tries > 20) clearInterval(fit);
       }, 500);
     }
+    drawStrip();
   };
   // Controls fade out after a few seconds; any touch brings them back.
   const wake = () => {
@@ -600,6 +633,7 @@ export function openCameraFull(ctx, entityId, list = [entityId], { title: headin
     // Only once, like the popups: a tap while it fades out must not close a second time.
     close: once(() => {
       clearInterval(snapTimer);
+      clearInterval(thumbTimer);
       clearTimeout(idle);
       clearTimeout(api._limit);
       zoom.reset();
@@ -625,7 +659,7 @@ export function openCameraFull(ctx, entityId, list = [entityId], { title: headin
   let sx = null;
   root.addEventListener("pointerdown", (e) => { sx = e.clientX; wake(); });
   root.addEventListener("pointerup", (e) => {
-    if (sx === null || e.target.closest(".hp-camfull-actions")) return;
+    if (sx === null || e.target.closest(".hp-camfull-actions, .hp-camfull-strip")) return;
     const dx = e.clientX - sx;
     sx = null;
     // Zoomed in, a finger moves the picture; a pinch is no swipe either (#134).
