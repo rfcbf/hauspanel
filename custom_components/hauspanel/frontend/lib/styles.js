@@ -3174,6 +3174,9 @@ a.hp-parcel-row { color: inherit; text-decoration: none; }
 .hp-sheet.ov-sec .hp-ov-label { margin: 12px 2px 6px; }
 .hp-sheet.ov-sec .hp-ov-closed { gap: 6px; }
 .hp-sheet.ov-sec .hp-ov-ok { padding: 8px 10px; border-radius: 12px; }
+/* Fork da casa: no popup de segurança, os fechados em duas colunas e o nome em até duas linhas, sem cortar. */
+.hp-sheet.ov-sec .hp-ov-closed { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hp-sheet.ov-sec .hp-ov-ok span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; overflow-wrap: break-word; }
 .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-row.smoke { margin-top: 6px; padding: 6px 10px 6px 8px; border-radius: 12px; grid-template-columns: 26px minmax(0, 1fr) auto; column-gap: 8px; }
 .hp-ov-row.smoke .hp-ov-ic { width: 26px; height: 26px; border-radius: 8px; --mdc-icon-size: 16px; }
 .hp-ov-row.smoke .hp-ov-txt { flex-direction: row; align-items: baseline; gap: 6px; min-width: 0; }
