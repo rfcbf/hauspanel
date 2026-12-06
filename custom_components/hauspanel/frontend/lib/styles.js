@@ -1987,8 +1987,12 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-side-cam-name { position: absolute; left: 8px; bottom: 6px; max-width: calc(100% - 16px); font-size: 11.5px; font-weight: 500; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Fork da casa: câmeras no Início, lado a lado, antes dos cômodos. */
 .hp-home-camsec { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; }
-.hp-home-cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-.hp-home-cams .hp-side-cam { aspect-ratio: 16 / 9; border-radius: 18px; }
+/* Uma linha só, com barra de rolagem de lado; quatro câmeras e meia à vista mostram que tem mais. */
+.hp-home-cams { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; touch-action: pan-x pan-y;
+  scroll-snap-type: x proximity; padding-bottom: 8px; scrollbar-width: thin; scrollbar-color: var(--hp-border) transparent; }
+.hp-home-cams::-webkit-scrollbar { height: 6px; }
+.hp-home-cams::-webkit-scrollbar-thumb { background: var(--hp-border); border-radius: 3px; }
+.hp-home-cams .hp-side-cam { flex: 0 0 clamp(220px, calc((100% - 48px) / 4.4), 340px); aspect-ratio: 16 / 9; border-radius: 18px; scroll-snap-align: start; }
 .hp-home-cams .hp-side-cam-name { font-size: 13px; left: 12px; bottom: 9px; }
 .hp-side-camset > .hp-muted { padding: 10px 14px 4px; margin: 0; }
 .hp-side-campick .hp-qrow-ic b { font-size: 14px; }
