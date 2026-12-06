@@ -552,6 +552,10 @@ export function homeSecurity(ctx) {
   const custom = (ctx.settings.cont(HOME_SEC_CONTAINER).order || []).length > 0;
   const ids = ctx.editing || custom ? items : [...items.filter(alert), ...items.filter((k) => !alert(k))];
   const row = h("div", { class: "hp-spill-row compact", dataset: { container: HOME_SEC_CONTAINER } });
+  // Fork da casa: fora da edição, as janelas ficam num grupo próprio, abaixo das portas, portões e fechaduras.
+  const isWin = (k) => k !== SMOKE_KEY && (ctx.hass.states[k]?.attributes.device_class === "window" || isWindowSensor(ctx.hass, k));
+  const wins = ctx.editing ? [] : ids.filter(isWin);
+  const winRow = h("div", { class: "hp-spill-row compact" });
   for (const id of ids) {
     const el = id === SMOKE_KEY
       ? hazardPill(ctx, s.smoke)
@@ -561,12 +565,18 @@ export function homeSecurity(ctx) {
     minus.addEventListener("pointerdown", (e) => e.stopPropagation());
     minus.addEventListener("click", (e) => { e.stopPropagation(); ctx.hideItem(HOME_SEC_CONTAINER, id); });
     el.append(minus);
-    row.append(el);
+    (wins.includes(id) ? winRow : row).append(el);
   }
   sortable(row, { onDrop: (keys) => ctx.settings.setOrder(HOME_SEC_CONTAINER, keys) });
   const tools = h("div", { class: "hp-edit-tools" },
     h("button", { class: "hp-chip", onclick: () => ctx.openAdd(HOME_SEC_CONTAINER, auto, ["lock", "cover", "binary_sensor", "alarm_control_panel", "sensor"]) }, icon("mdi:plus"), t("add")),
     hidden.length ? h("button", { class: "hp-chip", onclick: () => ctx.openHidden(HOME_SEC_CONTAINER, hidden, t("security")) }, icon("mdi:eye-off-outline"), t("hidden_n", { n: hidden.length })) : null);
+  if (wins.length && wins.length < ids.length) {
+    return h("div", { class: "hp-home-sec split" },
+      h("div", { class: "hp-label hp-sec-group" }, t("ov_doors")), row,
+      h("div", { class: "hp-label hp-sec-group" }, t("head_windows")), winRow, tools);
+  }
+  if (wins.length) row.append(...winRow.children);
   return h("div", { class: "hp-home-sec" }, row, tools);
 }
 

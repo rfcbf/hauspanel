@@ -138,11 +138,6 @@ export function sideWidgets(ctx, { statusBlock, roomNav, selected, scenes, onNow
   // With the security chips under the home status there is room for three events.
   if (on.agenda && (ctx.agenda.calendars().length || ctx.agenda.todoLists().length)) parts.push(agendaWidget(ctx,
     on.agendaMax > 0 ? on.agendaMax : on.status && on.scenes && ctx.allScenes().length ? 2 : on.status ? 3 : 4, on.agendaDays));
-  if (on.status) {
-    // Gates, garage, locks and doors (lights and the rest are in the categories on the right).
-    const sec = homeSecurity(ctx);
-    if (sec) parts.push(h("div", { class: "hp-side-status" }, sec));
-  }
   // Scenes, small, under gates and locks (on every page, so they are always at hand).
   if (on.scenes && scenes) {
     const sc = scenes();
@@ -150,6 +145,12 @@ export function sideWidgets(ctx, { statusBlock, roomNav, selected, scenes, onNow
   }
   // What is on right now (lights, sockets, machines), small and two per row, when switched on for this panel.
   if (on.onnow && onNow) parts.push(h("div", { class: "hp-side-onnow" }, onNow()));
+  // Fork da casa: portões, fechaduras, portas e janelas vêm depois das cenas e do "Ligado agora".
+  if (on.status) {
+    // Gates, garage, locks and doors (lights and the rest are in the categories on the right).
+    const sec = homeSecurity(ctx);
+    if (sec) parts.push(h("div", { class: "hp-side-status" }, sec));
+  }
   if (on.rooms || needRooms) parts.push(roomNav(ctx, selected, { overview: true }));
   // Cameras last, live; the panel scrolls when they do not fit.
   const cams = on.camera ? sideCameras(ctx.hass, on) : [];

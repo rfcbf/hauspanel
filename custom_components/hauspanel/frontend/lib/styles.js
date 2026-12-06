@@ -631,6 +631,14 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 /* Fork da casa: na barra lateral, um aviso por linha, com o texto inteiro em até duas linhas. */
 .hp-side-panel .hp-spill-row.compact { grid-template-columns: minmax(0, 1fr); }
 .hp-side-panel .hp-spill-row.compact .hp-spill-text :is(b, small) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: break-word; }
+/* Fork da casa: portas e janelas em grupos separados, cada um com seu título. */
+.hp-home-sec.split { display: flex; flex-direction: column; gap: 6px; }
+.hp-home-sec.split .hp-sec-group { margin: 0 2px; font-size: 11px; }
+.hp-home-sec.split .hp-spill-row + .hp-sec-group { margin-top: 6px; }
+/* Fork da casa: cenas e "Ligado agora" da barra lateral também um por linha, com o nome inteiro. */
+.hp-side-scenes .hp-scenes, .hp-side-onnow .hp-onnow { grid-template-columns: minmax(0, 1fr) !important; }
+.hp-side-scenes:not(.big) .hp-scene { height: auto; min-height: 32px; padding-top: 4px; padding-bottom: 4px; }
+.hp-side-scenes:not(.big) .hp-scene > span { white-space: normal !important; display: -webkit-box !important; -webkit-line-clamp: 2 !important; -webkit-box-orient: vertical; overflow-wrap: break-word; }
 .hp-side-mini .hp-clock { font-size: 28px; font-weight: 600; }
 .hp-side-tabs { margin: 10px 0 0; flex: none; }
 .hp-dock[hidden] { display: none !important; }
