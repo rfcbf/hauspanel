@@ -1985,6 +1985,11 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-side-cam .hp-side-cam-live i { width: 7px; height: 7px; }
 .hp-side-cam:has(.hp-live-wrap.playing) .hp-side-cam-live { display: inline-flex; }
 .hp-side-cam-name { position: absolute; left: 8px; bottom: 6px; max-width: calc(100% - 16px); font-size: 11.5px; font-weight: 500; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Fork da casa: câmeras no Início, lado a lado, antes dos cômodos. */
+.hp-home-camsec { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; }
+.hp-home-cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.hp-home-cams .hp-side-cam { aspect-ratio: 16 / 9; border-radius: 18px; }
+.hp-home-cams .hp-side-cam-name { font-size: 13px; left: 12px; bottom: 9px; }
 .hp-side-camset > .hp-muted { padding: 10px 14px 4px; margin: 0; }
 .hp-side-campick .hp-qrow-ic b { font-size: 14px; }
 

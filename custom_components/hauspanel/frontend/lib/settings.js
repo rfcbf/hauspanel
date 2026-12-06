@@ -602,7 +602,15 @@ export function openSettings(ctx) {
             rows.push(row(t("side_agenda_count"), seg("agendaMax", AGENDA_MAX, (v) => (v ? String(v) : t("automatic"))), t("side_agenda_hint")));
             rows.push(row(t("side_agenda_days"), seg("agendaDays", AGENDA_DAYS, (v) => (v === 1 ? t("today") : t("maint_days", { n: v })))));
           }
-          if (k === "camera" && side.camera) rows.push(sideCamsPick(side, setSide));
+          if (k === "camera" && side.camera) {
+            // Fork da casa: onde as câmeras aparecem, na barra lateral ou no Início, antes dos cômodos.
+            rows.push(row(t("side_cams_place"), h("div", { class: "hp-seg" }, [["side", t("side_cams_side")], ["home", t("side_cams_home")]].map(([v, label2]) => {
+              const b = h("button", { class: (side.camPlace || "side") === v ? "active" : "" }, label2);
+              b.addEventListener("click", () => setSide({ camPlace: v }));
+              return b;
+            }))));
+            rows.push(sideCamsPick(side, setSide));
+          }
         }
         // Tabs in the sidebar instead of the bar at the bottom (#93), and the tabs where the sidebar steps aside (#86).
         rows.push(row(h("span", {}, icon("mdi:tab"), " ", t("side_tabs")), toggleSwitch(!!side.tabs, () => setSide({ tabs: !side.tabs })), t("side_tabs_hint")));

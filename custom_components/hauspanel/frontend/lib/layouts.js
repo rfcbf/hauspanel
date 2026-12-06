@@ -11,7 +11,7 @@ import { MEDIA, entityIcon, stateText, isShade, confirmFirst } from "./domains.j
 import { watchSepRows } from "./fit.js";
 import { sortable } from "./drag.js";
 import { t, currentLang } from "./i18n.js";
-import { sideWidgets, sideShownOn, sideFolded, SIDE_DEFAULTS } from "./sidepanel.js";
+import { sideWidgets, sideShownOn, sideFolded, SIDE_DEFAULTS, sideCameras, camerasWidget } from "./sidepanel.js";
 import { openCalendar } from "./agenda.js";
 import { openLightSheet, openClimateSheet, openEnergySheet, openMaintenanceSheet, maintenanceItems } from "./catsheets.js";
 import { openSecuritySheet, openSecurity, openText } from "./securityview.js";
@@ -1730,13 +1730,22 @@ function focusRooms(ctx, selected) {
 /** Panel layout: scenes sit in the left panel unless switched off there. */
 const sideScenes = (ctx) => ({ ...SIDE_DEFAULTS, ...(ctx.settings.s.side || {}) }).scenes;
 
+/** Fork da casa: as câmeras escolhidas para a barra lateral, ao vivo e lado a lado no Início, antes dos cômodos. */
+function homeCams(ctx) {
+  const side = { ...SIDE_DEFAULTS, ...(ctx.settings.s.side || {}) };
+  if (!side.camera || side.camPlace !== "home") return null;
+  const ids = sideCameras(ctx.hass, side);
+  if (!ids.length) return null;
+  return h("section", { class: "hp-home-camsec" }, h("div", { class: "hp-label hp-home-label" }, t("cameras")), camerasWidget(ctx, ids, "hp-home-cams"));
+}
+
 export function renderHome(ctx, layout) {
   if (layout === "focus") return h("div", { class: "hp-layout hp-layout-focus" }, h("div", { class: "hp-focus-slide" }, focusHome(ctx)));
   const scenes = scenesBlock(ctx, "scenes:home", ctx.allScenes(), t("scenes"));
   if (layout === "sidebar" && !ctx.narrow) {
     return sideLayout(ctx, "overview",
       h("div", { class: "hp-side-main" }, h("div", { class: "hp-side-title" }, t("tab_home")), homeCats(ctx), sideScenes(ctx) ? null : scenes, noticesBlock(ctx),
-        ctx.settings.s.homeStyle === "favorites" ? null : h("div", { class: "hp-label hp-rooms-label" }, t("rooms")), homeBody(ctx, layout)));
+        homeCams(ctx), ctx.settings.s.homeStyle === "favorites" ? null : h("div", { class: "hp-label hp-rooms-label" }, t("rooms")), homeBody(ctx, layout)));
   }
   return h("div", { class: "hp-layout hp-layout-home" }, homeCats(ctx), scenes, noticesBlock(ctx), homeBody(ctx, layout));
 }

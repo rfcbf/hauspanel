@@ -10,7 +10,7 @@ import { t } from "./i18n.js";
 
 // scenesBig: one large scene button per row instead of two small ones. cameras: the chosen camera.* ids, in order.
 // agendaMax: how many events (0 = as many as fit next to the rest). agendaDays: how far ahead, 1 = today only.
-export const SIDE_DEFAULTS = { weather: true, agenda: true, status: true, scenes: true, scenesBig: false, onnow: false, rooms: false, camera: false, cameras: [], agendaMax: 0, agendaDays: 14, hideOn: [], tabs: false };
+export const SIDE_DEFAULTS = { weather: true, agenda: true, status: true, scenes: true, scenesBig: false, onnow: false, rooms: false, camera: false, cameras: [], agendaMax: 0, agendaDays: 14, hideOn: [], tabs: false, camPlace: "side" };
 /**
  * Is the sidebar folded away on this screen? Folding is per screen and stays over a reload, so a wall
  * tablet keeps its wide view and a desk screen its sidebar (#117).
@@ -36,8 +36,8 @@ export function sideCameras(hass, side) {
 }
 
 /** The chosen cameras live, one below the other; a tap shows one full screen. Streams end when the panel is redrawn. */
-function camerasWidget(ctx, ids) {
-  const el = h("div", { class: "hp-side-cams" });
+export function camerasWidget(ctx, ids, cls = "hp-side-cams") {
+  const el = h("div", { class: cls });
   for (const id of ids) {
     const st = ctx.hass.states[id];
     const still = h("img", { class: "hp-cam-still", alt: "" });
@@ -153,7 +153,8 @@ export function sideWidgets(ctx, { statusBlock, roomNav, selected, scenes, onNow
   }
   if (on.rooms || needRooms) parts.push(roomNav(ctx, selected, { overview: true }));
   // Cameras last, live; the panel scrolls when they do not fit.
-  const cams = on.camera ? sideCameras(ctx.hass, on) : [];
+  // Fork da casa: com o lugar "Início", as câmeras vão para a tela Início, antes dos cômodos.
+  const cams = on.camera && on.camPlace !== "home" ? sideCameras(ctx.hass, on) : [];
   if (cams.length) parts.push(camerasWidget(ctx, cams));
   for (const p of parts) if (p.sideRefresh) ctx.live.push(p);
   const out = [];
