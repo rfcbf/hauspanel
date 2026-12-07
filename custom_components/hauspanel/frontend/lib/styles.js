@@ -1,6 +1,6 @@
 // All styles of the panel (inside its shadow root).
 export const STYLES = `
-:host { display: block; height: 100%; }
+:host { display: block; height: 100%; --hp-sa-t: env(safe-area-inset-top, 0px); --hp-sa-r: env(safe-area-inset-right, 0px); --hp-sa-b: env(safe-area-inset-bottom, 0px); --hp-sa-l: env(safe-area-inset-left, 0px); --hp-rail-h: 164px; }
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; -webkit-tap-highlight-color: transparent; }
 button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--hp-accent); outline-offset: 2px; }
@@ -95,13 +95,13 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 .hp-layout { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 8px 28px 110px; scrollbar-width: none; }
 .hp-layout::-webkit-scrollbar { display: none; }
 .hp-dock { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; z-index: 5; max-width: calc(100% - 270px); }
-.hp-dock-tabs { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(70,45,62,.55); border: 1px solid var(--hp-border);
-  backdrop-filter: blur(22px) saturate(1.3); -webkit-backdrop-filter: blur(22px) saturate(1.3); box-shadow: 0 10px 30px rgba(20,8,16,.35); overflow-x: auto; scrollbar-width: none; }
+.hp-dock-tabs { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--hp-bar, rgba(70,45,62,.55)); border: 1px solid var(--hp-border);
+  backdrop-filter: blur(22px) saturate(1.3); -webkit-backdrop-filter: blur(22px) saturate(1.3); box-shadow: 0 10px 30px var(--hp-bar-shadow, rgba(20,8,16,.35)); overflow-x: auto; scrollbar-width: none; }
 .hp-tab { position: relative; display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 16px; border-radius: 999px; color: var(--hp-text); opacity: .82; font-size: 13.5px; font-weight: 500; white-space: nowrap; transition: background .2s, color .2s, opacity .2s; }
 .hp-tab ha-icon { --mdc-icon-size: 17px; }
 .hp-tab.active { background: var(--hp-active); color: var(--hp-active-text); opacity: 1; }
 .hp-fab { position: absolute; right: 22px; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 5; height: 44px; padding: 0 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px;
-  background: rgba(70,45,62,.55); border: 1px solid var(--hp-border); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); font-size: 14px; font-weight: 500; box-shadow: 0 10px 30px rgba(20,8,16,.35); }
+  background: var(--hp-bar, rgba(70,45,62,.55)); border: 1px solid var(--hp-border); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); font-size: 14px; font-weight: 500; box-shadow: 0 10px 30px var(--hp-bar-shadow, rgba(20,8,16,.35)); }
 .hp-fab ha-icon { --mdc-icon-size: 17px; }
 .hp-fab.locked { display: none !important; }
 .editing .hp-fab { background: var(--hp-active); color: var(--hp-active-text); }
@@ -443,11 +443,34 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 .hp-roomcard.pic.lit .hp-sub, .hp-roomcard.pic.lit .hp-roomcard-temp { color: rgba(255,255,255,.85); }
 .hp-roomcard.pic.lit .hp-tile-icon, .hp-roomcard.pic.lit .hp-power { background: rgba(0,0,0,.32); color: var(--hp-lit); }
 .hp-roomcard.pic.lit .hp-dots i:not(.on) { background: rgba(255,255,255,.3); }
+/* Room pictures on the phone's Rooms tab (A202), the same shade and colours as the room cards. */
+.hp-ph-room.pic { background-color: #1e1a1f; background-image: linear-gradient(90deg, rgba(20,14,24,.82), rgba(20,14,24,.45)), var(--hp-room-pic); background-size: cover; background-position: center; background-repeat: no-repeat; background-origin: border-box; color: #fff; }
+.hp-ph-room.small.pic { background-image: linear-gradient(180deg, rgba(20,14,24,.28), rgba(20,14,24,.82) 78%), var(--hp-room-pic); }
+.hp-ph-room.pic.idle:not(.lit) { filter: saturate(.75); }
+.hp-ph-room.pic.lit { color: #fff; background-image: linear-gradient(90deg, rgba(20,14,24,.72), rgba(20,14,24,.1)), var(--hp-room-pic); }
+.hp-ph-room.small.pic.lit { background-image: linear-gradient(180deg, rgba(20,14,24,0) 30%, rgba(20,14,24,.72) 82%), var(--hp-room-pic); }
+.hp-ph-room.pic .hp-ph-room-text small, .hp-ph-room.pic.lit .hp-ph-room-text small { color: rgba(255,255,255,.82); }
+.hp-ph-room.pic .hp-tile-icon, .hp-ph-room.pic .hp-power { background: rgba(0,0,0,.32); color: #fff; }
+.hp-ph-room.pic.lit .hp-tile-icon, .hp-ph-room.pic.lit .hp-power { color: var(--hp-lit); }
+.hp-ph-room.pic .hp-ph-chev { color: rgba(255,255,255,.8); }
 .hp-shade-btn ha-icon { --mdc-icon-size: 18px; }
 .hp-roomcard-temp { display: flex; align-items: center; gap: 9px; }
 .hp-shade-info { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .hp-shade-info ha-icon { --mdc-icon-size: 14px; opacity: .85; }
 .hp-shade-info[hidden] { display: none; }
+/* Narrow room cards (A203): the top row may shrink, the temperature always stays, the word next to the shades icon goes first. */
+.hp-roomcard { container: hproom / inline-size; }
+.hp-roomcard-top { min-width: 0; gap: 6px; }
+.hp-roomcard-top > .hp-tile-icon { flex: none; }
+.hp-roomcard-top > .hp-roomcard-temp { min-width: 0; overflow: hidden; }
+.hp-roomcard-temp > * { flex: none; }
+.hp-roomcard-temp > .hp-shade-info { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.hp-shade-info > span { overflow: hidden; text-overflow: ellipsis; }
+.hp-temp-val { white-space: nowrap; }
+@container hproom (max-width: 190px) {
+  .hp-shade-info > span { display: none; }
+  .hp-roomcard-top .hp-roomcard-temp { gap: 5px; }
+}
 
 /* summary cards */
 .hp-card-label { font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; color: var(--hp-sub); }
@@ -580,6 +603,7 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 .hp-sheet-big { display: flex; justify-content: center; }
 .hp-sheet-big .hp-slider.vertical { width: 104px; min-height: 270px; border-radius: 26px; }
 .hp-swatches { display: flex; gap: 7px; flex-wrap: wrap; }
+.hp-light-tune { display: contents; }
 .hp-swatch { width: 26px; height: 26px; border-radius: 50%; border: 0; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
 .hp-swatch.big { width: 34px; height: 34px; }
 .hp-swatch.active { box-shadow: 0 0 0 2px var(--hp-sheet), 0 0 0 4px var(--hp-text); }
@@ -624,7 +648,7 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 .hp-modes-extra { border-radius: 18px; margin-top: 8px; max-width: 100%; }
 
 /* ---------- sidebar layout ---------- */
-.hp-layout-sidebar { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 26px; padding-top: 0; overflow: hidden; }
+.hp-layout-sidebar { display: grid; grid-template-columns: var(--hp-side-w, 300px) minmax(0, 1fr); gap: 26px; padding-top: 0; overflow: hidden; }
 .hp-layout-sidebar.no-side { grid-template-columns: minmax(0, 1fr) !important; }
 .hp-side-mini { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 /* The handle that folds the sidebar away: at its edge while it is there, in the slim row while it is
@@ -951,7 +975,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
   .hp-nav-item { flex: none; height: 36px; border-radius: 999px; background: var(--hp-glass); border: 1px solid var(--hp-border); padding: 0 10px 0 4px; }
   .hp-nav-item.active { border-color: transparent; }
   .hp-rooms .hp-room-nav .hp-nav-floor { display: none; }
-  .hp-layout-sidebar { grid-template-columns: 250px minmax(0, 1fr); gap: 18px; }
+  .hp-layout-sidebar { grid-template-columns: var(--hp-side-w, 250px) minmax(0, 1fr); gap: 18px; }
   .hp-sheet.settings .hp-sheet-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .hp-set-nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
   .hp-cal-layout { grid-template-columns: 1fr; }
@@ -1007,7 +1031,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
   .hp-rooms .hp-room-nav::-webkit-scrollbar { display: none; }
   .hp-rooms .hp-nav-item { height: 34px; }
   /* Sidebar layout: compact panel whose room list scrolls, main side fitted */
-  .hp-layout-sidebar { grid-template-columns: 250px minmax(0, 1fr); gap: 18px; }
+  .hp-layout-sidebar { grid-template-columns: var(--hp-side-w, 250px) minmax(0, 1fr); gap: 18px; }
   .hp-side-main { padding: 8px 0 72px; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 24px; align-content: start; }
   .hp-side-main > * { grid-column: 1 / -1; min-width: 0; }
   .hp-side-main > .hp-label { display: none; }
@@ -1103,7 +1127,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-root.layout-phone .hp-room-title:not(:has(.hp-room-chip)) { display: none; }
 .hp-root.layout-phone .hp-fab { display: none; }
 .hp-root.layout-phone .hp-dock { left: 0; right: 0; bottom: 0; transform: none; max-width: none; justify-content: center; gap: 6px;
-  padding: 3px 8px max(6px, calc(env(safe-area-inset-bottom) - 14px)); background: rgba(38,24,34,.78); border-top: 1px solid var(--hp-border);
+  padding: 3px 8px max(6px, calc(env(safe-area-inset-bottom) - 14px)); background: var(--hp-bar-solid, rgba(38,24,34,.78)); border-top: 1px solid var(--hp-border);
   backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4); }
 .hp-root.layout-phone.light-bg .hp-dock { background: rgba(255,255,255,.75); }
 /* The light look (A140) only reached the tabs inside the bar, so the bar itself stayed dark around
@@ -1737,7 +1761,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
    ===================================================================== */
 .hp-tab.active, .hp-btn.solid, .editing .hp-fab, .hp-side-panel .hp-nav-item.active, .hp-seg button.active { background: #ffffff; color: #1e2833; }
 /* dock: icon over label */
-.hp-dock-tabs { background: rgba(30,42,58,.72); border-radius: 22px; padding: 5px 8px; }
+.hp-dock-tabs { background: var(--hp-bar-dock, rgba(30,42,58,.72)); border-radius: 22px; padding: 5px 8px; }
 .hp-tab { flex-direction: column; justify-content: center; height: auto; min-width: 70px; padding: 6px 12px; gap: 3px; border-radius: 15px; font-size: 11px; }
 .hp-tab ha-icon { --mdc-icon-size: 21px; }
 .hp-tab.active { background: rgba(108,199,178,.18); color: var(--hp-accent); }
@@ -1886,6 +1910,16 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-todo-item > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* On a card four tiles wide the list runs in two columns instead of one long thin strip (#85). */
 .hp-todocard { container-type: inline-size; }
+/* The meal plan card (A206): one line per day, today stands out. */
+.hp-meal-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: none; }
+.hp-meal-day { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 10px; font-size: 13px; }
+.hp-meal-day > b { font-weight: 600; font-size: 12px; color: var(--hp-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-meal-day.today { background: var(--hp-glass-2); }
+.hp-meal-day.today > b { color: var(--hp-text); }
+.hp-meal-day.empty { opacity: .55; }
+.hp-meal-items { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hp-meal-items > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-meal-items small { color: var(--hp-sub); font-size: 11px; margin-right: 6px; }
 @container (min-width: 330px) {
   .hp-todo-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; column-gap: 14px; }
 }
@@ -2142,7 +2176,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-th-action { font-size: 12.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--hp-sub); min-height: 16px; margin-bottom: 4px; }
 .hp-th-hero[data-action="heat"] .hp-th-action { color: #ff9a57; }
 .hp-th-hero[data-action="cool"] .hp-th-action { color: #5fb4ff; }
-.hp-th-hero.off .hp-th-svg .fill, .hp-th-hero.off .hp-th-svg .knob { opacity: .2; }
+.hp-th-hero.off .hp-th-svg .fill, .hp-th-hero.off .hp-th-svg .knob, .hp-th-dial.off .hp-th-svg .fill, .hp-th-dial.off .hp-th-svg .knob { opacity: .2; }
 .hp-th-step { width: 48px; height: 48px; flex: none; }
 .hp-th-modes { justify-content: center; }
 
@@ -3306,6 +3340,13 @@ a.hp-parcel-row { color: inherit; text-decoration: none; }
 .hp-saver.on { opacity: 1; }
 .hp-saver-box { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; color: #f3f1ee; transition: transform 2s ease, opacity 1s; max-width: 80vw; }
 .hp-saver.night .hp-saver-box { opacity: .38; }
+/* Plain black at night (A211): nothing on the screen, a tap still wakes it. */
+.hp-saver.black { background: #000 !important; }
+.hp-saver.black > * { visibility: hidden; }
+/* Rooms to clean in the robot vacuum popup (A216). */
+.hp-vac-rooms { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.hp-vac-rooms[hidden] { display: none; }
+.hp-vac-rooms .hp-chip b { font-size: 12px; min-width: 14px; text-align: center; }
 .hp-saver-time { font-size: clamp(64px, 17vw, 200px); font-weight: 200; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .hp-saver-date { font-size: clamp(16px, 2.6vw, 30px); font-weight: 300; color: rgba(243,241,238,.7); }
 .hp-saver-weather { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: clamp(15px, 2.2vw, 24px); color: rgba(243,241,238,.8); }
@@ -3408,6 +3449,205 @@ a.hp-parcel-row { color: inherit; text-decoration: none; }
   .hp-xm-row .hp-ov-txt small { font-size: 11.5px; }
 }
 @media (prefers-reduced-motion: reduce) { .hp-xm-tree .bulb.lit, .hp-xm-drum.on .flake { animation: none !important; } }
+/* ---------- Safe areas (A198) ---------- */
+.hp-sa-probe { position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; padding: var(--hp-sa-t) var(--hp-sa-r) var(--hp-sa-b) var(--hp-sa-l); }
+/* Popups keep clear of the notch and the home bar on every iPhone. */
+.hp-backdrop { padding: max(20px, var(--hp-sa-t)) max(20px, var(--hp-sa-r)) max(20px, var(--hp-sa-b)) max(20px, var(--hp-sa-l)); }
+@container (max-width: 640px) { .hp-backdrop { padding: max(10px, var(--hp-sa-t)) max(10px, var(--hp-sa-r)) max(10px, var(--hp-sa-b)) max(10px, var(--hp-sa-l)); } }
+/* iPhone Duo: the status bar runs down the side at the top (class from railSide in fit.js). The header keeps
+   clear of it on that side, the page starts below it, and below it the full width is free again. */
+:host(.rail-right) .hp-header { padding-right: max(16px, var(--hp-sa-r)); min-height: var(--hp-rail-h); }
+:host(.rail-left) .hp-header { padding-left: max(16px, var(--hp-sa-l)); min-height: var(--hp-rail-h); }
+:host(.rail-right) .hp-root.layout-sidebar .hp-header, :host(.rail-left) .hp-root.layout-sidebar .hp-header { min-height: 0; }
+:host(.rail-right) .hp-root.layout-sidebar .hp-layout, :host(.rail-left) .hp-root.layout-sidebar .hp-layout { padding-top: var(--hp-rail-h); }
+:host(.rail-right) .hp-backdrop, :host(.rail-left) .hp-backdrop,
+:host(.rail-right) .hp-backdrop:has(.hp-sheet.settings), :host(.rail-left) .hp-backdrop:has(.hp-sheet.settings) { padding-top: var(--hp-rail-h); }
+/* Below the status bar the popup has the full width again: no side gap for it. */
+:host(.rail-right) .hp-backdrop { padding-right: 10px; }
+:host(.rail-left) .hp-backdrop { padding-left: 10px; }
+:host(.rail-right) .hp-backdrop:has(.hp-sheet.settings) { padding-right: 0; }
+:host(.rail-left) .hp-backdrop:has(.hp-sheet.settings) { padding-left: 0; }
+:host(.rail-right) .hp-sheet.settings .hp-sheet-head, :host(.rail-left) .hp-sheet.settings .hp-sheet-head { padding-top: 18px; }
+:host(.rail-right) .hp-camfull-bar { padding-top: var(--hp-rail-h); padding-right: max(16px, var(--hp-sa-r)); }
+:host(.rail-left) .hp-camfull-bar { padding-top: var(--hp-rail-h); padding-left: max(20px, var(--hp-sa-l)); }
+/* ---------- iPhone Duo popups (A199): lib/duo.js sets the classes, only with the side status bar ----------
+   Step 1: a popup that does not fit below the status bar becomes a full page, its head a strip next to the
+   status bar with the X at the top and the title at the bottom. Step 2: its picture moves up there too. */
+.hp-sheet-tools { display: contents; }
+.duo-only { display: none; }
+.duo-hidden { display: none !important; }
+:host(.rail-right) .hp-backdrop.duo-page, :host(.rail-left) .hp-backdrop.duo-page { --duo-edge: 10px; padding: max(16px, var(--hp-sa-t)) var(--duo-edge) max(10px, var(--hp-sa-b)); align-items: flex-end; justify-content: center; }
+:host(.rail-right) .hp-backdrop.duo-page { --duo-gap: var(--hp-sa-r); }
+:host(.rail-left) .hp-backdrop.duo-page { --duo-gap: var(--hp-sa-l); }
+/* A page that fits below the status bar (duo-clear from duo.js) stays below it, like a window, and its head
+   uses the full width: no gap for the status bar it does not reach. */
+:host(.rail-right) .hp-backdrop.duo-page.duo-clear, :host(.rail-left) .hp-backdrop.duo-page.duo-clear { --duo-gap: calc(var(--duo-edge) + 10px); padding-top: var(--hp-rail-h); }
+/* Still a popup: it comes from the bottom like the others, rounded, and only as tall as it needs. */
+:host(.rail-right) .hp-backdrop.duo-page > .hp-sheet, :host(.rail-left) .hp-backdrop.duo-page > .hp-sheet { width: 100%; max-width: none; height: auto; max-height: 100%; }
+:host(.rail-right) .hp-backdrop.duo-page > .hp-sheet::before, :host(.rail-left) .hp-backdrop.duo-page > .hp-sheet::before { display: none; }
+:host(.rail-right) .hp-backdrop.duo-page .hp-sheet-body, :host(.rail-left) .hp-backdrop.duo-page .hp-sheet-body { padding-top: 4px; padding-bottom: 18px; }
+:host(.rail-right) .hp-sheet-head.duo-head, :host(.rail-left) .hp-sheet-head.duo-head { display: block; position: relative; height: var(--hp-rail-h); padding: 0; flex: none; box-sizing: border-box; }
+.hp-sheet-head.duo-head > .hp-sheet-x { position: absolute; top: 14px; }
+.hp-sheet-head.duo-head > .hp-sheet-tools { display: flex; position: absolute; top: 14px; gap: 8px; align-items: center; }
+.hp-sheet-head.duo-head > .hp-sheet-tools .hp-round { width: 36px; height: 36px; }
+.hp-sheet-head.duo-head .hp-month-nav { width: auto; }
+.hp-sheet-head.duo-head > .hp-pe-av { display: none; }
+.hp-sheet-head.duo-head > .hp-sheet-titles { position: absolute; bottom: 14px; width: auto; }
+.hp-sheet-head.duo-head .hp-sheet-title { font-size: 28px; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
+.hp-sheet-head.duo-head .hp-sheet-sub { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-sheet-head.duo-head.duo-hero-on .hp-sheet-title { font-size: 24px; }
+:host(.rail-right) .hp-sheet-head.duo-head > .hp-sheet-x { left: 14px; }
+:host(.rail-right) .hp-sheet-head.duo-head > .hp-sheet-tools { left: 58px; right: calc(var(--duo-gap, var(--hp-sa-r)) + 10px - var(--duo-edge, 0px)); }
+:host(.rail-right) .hp-sheet-head.duo-head > .hp-sheet-titles { left: 22px; right: calc(var(--duo-gap, var(--hp-sa-r)) + 14px - var(--duo-edge, 0px)); }
+:host(.rail-right) .hp-sheet-head.duo-head.duo-hero-on > .hp-sheet-tools { right: calc(var(--duo-gap, var(--hp-sa-r)) + 156px - var(--duo-edge, 0px)); }
+:host(.rail-right) .hp-sheet-head.duo-head.duo-hero-on > .hp-sheet-titles { right: calc(var(--duo-gap, var(--hp-sa-r)) + 156px - var(--duo-edge, 0px)); }
+:host(.rail-left) .hp-sheet-head.duo-head > .hp-sheet-x { right: 14px; }
+:host(.rail-left) .hp-sheet-head.duo-head > .hp-sheet-tools { right: 58px; left: calc(var(--duo-gap, var(--hp-sa-l)) + 10px - var(--duo-edge, 0px)); justify-content: flex-end; }
+:host(.rail-left) .hp-sheet-head.duo-head > .hp-sheet-titles { right: 22px; left: calc(var(--duo-gap, var(--hp-sa-l)) + 14px - var(--duo-edge, 0px)); }
+:host(.rail-left) .hp-sheet-head.duo-head.duo-hero-on > .hp-sheet-tools { left: calc(var(--duo-gap, var(--hp-sa-l)) + 156px - var(--duo-edge, 0px)); }
+:host(.rail-left) .hp-sheet-head.duo-head.duo-hero-on > .hp-sheet-titles { left: calc(var(--duo-gap, var(--hp-sa-l)) + 156px - var(--duo-edge, 0px)); }
+/* The picture next to the status bar, scaled by duo.js to fit the 140 px square. */
+.duo-hero { position: absolute; top: 12px; width: 140px; height: 140px; }
+.duo-hero[hidden] { display: none; }
+:host(.rail-right) .duo-hero { right: calc(var(--duo-gap, var(--hp-sa-r)) + 4px - var(--duo-edge, 0px)); }
+:host(.rail-left) .duo-hero { left: calc(var(--duo-gap, var(--hp-sa-l)) + 4px - var(--duo-edge, 0px)); }
+.duo-hero > * { position: absolute !important; left: 50%; top: 50%; translate: -50% -50%; margin: 0 !important; flex: none; }
+.duo-hero > .duo-only { display: block; }
+.duo-hero > .hp-sec-ring.duo-only { display: grid; width: 128px; height: 128px; }
+/* Where the picture came from closes up. */
+.hp-rp-hero2.duo-from { grid-template-columns: minmax(0, 1fr); }
+/* Security: the ring with the closed doors and windows, only next to the status bar. */
+.hp-sec-ring { --c: var(--hp-green); }
+.hp-sec-ring.bad { --c: var(--hp-red); }
+.hp-sec-ring.tilt { --c: #f0a33c; }
+.hp-sec-ring .hp-app-center b { font-size: 32px; }
+/* Weather: up top only the sun or moon (or the weather icon) and the temperature, without a box. */
+.hp-wx-mini { width: 140px; height: 140px; position: relative; overflow: visible; }
+.duo-hero .hp-wx-mini .hp-wx-sky { position: absolute; inset: 0; height: auto; margin: 0; background: none; border: 0; box-shadow: none; overflow: visible; }
+.duo-hero .hp-wx-mini .hp-wx-sky > :not(.sun):not(.moon) { display: none; }
+.duo-hero .hp-wx-mini .hp-wx-sky .sun, .duo-hero .hp-wx-mini .hp-wx-sky .moon { right: 10px; top: 16px; width: 48px; height: 48px; }
+.hp-wx-mini > .wx-ic { position: absolute; right: 8px; top: 12px; color: #fff; }
+.hp-wx-mini > .wx-ic ha-icon { --mdc-icon-size: 56px; }
+.hp-wx-mini > b { position: absolute; right: 8px; bottom: 8px; font-size: 56px; font-weight: 300; color: #fff; line-height: 1; }
+/* With the small sky up top, the big one in the popup becomes a card with the weather and the facts; it keeps its sky. */
+.duo-head.duo-hero-on ~ .hp-sheet-body .hp-wx-sky:not(.duo-mini) { height: auto; min-height: 0; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--hp-border); }
+.duo-head.duo-hero-on ~ .hp-sheet-body .hp-wx-sky:not(.duo-mini) > :not(.hp-wx-sky-text):not(.hp-wx-facts) { display: none; }
+.duo-head.duo-hero-on ~ .hp-sheet-body .hp-wx-sky:not(.duo-mini) .hp-wx-temp { display: none; }
+.duo-head.duo-hero-on ~ .hp-sheet-body .hp-wx-sky:not(.duo-mini) .hp-wx-sky-text, .duo-head.duo-hero-on ~ .hp-sheet-body .hp-wx-sky:not(.duo-mini) .hp-wx-facts { position: static; }
+.duo-head.duo-hero-on ~ .hp-sheet-body .hp-wx-sky:not(.duo-mini) .hp-wx-sky-text { color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.3); }
+/* Page titles a little smaller, long words break with hyphens. */
+.hp-sheet-head.duo-head .hp-sheet-title, .hp-sheet-head.duo-head.duo-hero-on .hp-sheet-title { font-size: 26px; hyphens: auto; -webkit-hyphens: auto; }
+
+/* ---------- iPhone Duo windows (A201): these popups stay a window below the status bar, laid out to fit ---------- */
+/* Buttons that only go in the head next to the status bar. */
+.hp-sheet-tools > .rail-only { display: none; }
+:host(.rail-right) .hp-sheet-tools > .rail-only, :host(.rail-left) .hp-sheet-tools > .rail-only { display: inline-grid; margin-left: 8px; }
+/* Energy: the flow with the three numbers beside it, the buttons in the head. */
+:host(.rail-right) .hp-backdrop:not(.duo-page) > .hp-sheet.energyflow, :host(.rail-left) .hp-backdrop:not(.duo-page) > .hp-sheet.energyflow { max-height: 100%; }
+:host(.rail-right) .hp-sheet.energyflow .hp-app-foot, :host(.rail-left) .hp-sheet.energyflow .hp-app-foot { display: none; }
+:host(.rail-right) .hp-sheet.energyflow .hp-sheet-body, :host(.rail-left) .hp-sheet.energyflow .hp-sheet-body { display: grid; grid-template-columns: minmax(0, 1fr) 118px; column-gap: 10px; align-content: start; }
+:host(.rail-right) .hp-sheet.energyflow .hp-sheet-body > *, :host(.rail-left) .hp-sheet.energyflow .hp-sheet-body > * { grid-column: 1 / -1; }
+:host(.rail-right) .hp-sheet.energyflow .hp-sheet-body > .hp-ef-stage, :host(.rail-left) .hp-sheet.energyflow .hp-sheet-body > .hp-ef-stage { grid-column: 1; grid-row: 1; width: 100%; }
+:host(.rail-right) .hp-sheet.energyflow .hp-sheet-body > .hp-app-stats, :host(.rail-left) .hp-sheet.energyflow .hp-sheet-body > .hp-app-stats { grid-column: 2; grid-row: 1; grid-template-columns: 1fr; grid-auto-rows: 1fr; margin-top: 0; }
+:host(.rail-right) .hp-sheet.energyflow .hp-ef-label, :host(.rail-left) .hp-sheet.energyflow .hp-ef-label { margin-top: 12px; }
+:host(.rail-right) .hp-sheet.energyflow .hp-app-stat, :host(.rail-left) .hp-sheet.energyflow .hp-app-stat { padding: 10px; gap: 0; }
+:host(.rail-right) .hp-sheet.energyflow .hp-app-stat ha-icon, :host(.rail-left) .hp-sheet.energyflow .hp-app-stat ha-icon { display: none; }
+/* Washing machine and the like: drum and state on the left, numbers and chart on the right. */
+:host(.rail-right) .hp-backdrop:not(.duo-page) > .hp-sheet.machine, :host(.rail-left) .hp-backdrop:not(.duo-page) > .hp-sheet.machine { max-height: 100%; }
+:host(.rail-right) .hp-sheet.machine .hp-sheet-body, :host(.rail-left) .hp-sheet.machine .hp-sheet-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 10px; align-content: start; }
+:host(.rail-right) .hp-sheet.machine .hp-sheet-body > *, :host(.rail-left) .hp-sheet.machine .hp-sheet-body > * { grid-column: 1 / -1; }
+:host(.rail-right) .hp-sheet.machine .hp-sheet-body > .hp-app-hero, :host(.rail-left) .hp-sheet.machine .hp-sheet-body > .hp-app-hero { grid-column: 1; grid-row: 1 / span 2; flex-direction: column; justify-content: center; gap: 12px; padding: 14px; }
+:host(.rail-right) .hp-sheet.machine .hp-app-hero .hp-app-dial, :host(.rail-left) .hp-sheet.machine .hp-app-hero .hp-app-dial { zoom: .74; }
+:host(.rail-right) .hp-sheet.machine .hp-sheet-body > .hp-app-stats, :host(.rail-left) .hp-sheet.machine .hp-sheet-body > .hp-app-stats { grid-column: 2; grid-row: 1; grid-template-columns: 1fr; margin-top: 0; }
+:host(.rail-right) .hp-sheet.machine .hp-sheet-body > .hp-app-chart, :host(.rail-left) .hp-sheet.machine .hp-sheet-body > .hp-app-chart { grid-column: 2; grid-row: 2; margin-top: 8px; padding: 10px 14px; }
+:host(.rail-right) .hp-sheet.machine .hp-sheet-body > .hp-app-foot, :host(.rail-left) .hp-sheet.machine .hp-sheet-body > .hp-app-foot { grid-column: 1; margin-top: 12px; }
+:host(.rail-right) .hp-sheet.machine .hp-sheet-body > .hp-plug-pick, :host(.rail-left) .hp-sheet.machine .hp-sheet-body > .hp-plug-pick { grid-column: 2; justify-content: flex-end; margin-top: 12px; align-self: center; }
+/* Dimmable light: the power button next to the state, a shorter slider and the timer in one row.
+   With readings or colour controls, the slider moves to the left and they sit beside it. */
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big), :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; row-gap: 0; align-content: start; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) > *, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) > * { grid-column: 1 / -1; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) > .hp-details-head, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) > .hp-details-head { grid-column: 1; grid-row: 1; margin-bottom: 0; min-width: 0; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) > .hp-controls-light, :host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-power-row, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) > .hp-controls-light, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-power-row { display: contents; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-controls-light > *, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-controls-light > * { grid-column: 1 / -1; margin-top: 16px; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-power-big, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-power-big { grid-column: -2 / -1; grid-row: 1; height: 44px; align-self: center; justify-self: end; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-readings, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-readings { grid-column: 1 / -1; margin-top: 12px; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-sheet-big, :host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-sheet-big .hp-slider.vertical, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-sheet-big, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big) .hp-sheet-big .hp-slider.vertical { height: 144px; min-height: 0; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)), :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) { grid-template-columns: 104px minmax(0, 1fr) auto; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) > .hp-details-head, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) > .hp-details-head { grid-column: 1 / 3; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) .hp-sheet-big, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) .hp-sheet-big { grid-column: 1; grid-row: 2; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) .hp-readings, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) .hp-readings { grid-column: 2 / -1; grid-row: 2; align-self: start; margin-top: 16px; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)):not(:has(.hp-light-tune)) .hp-readings, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)):not(:has(.hp-light-tune)) .hp-readings { align-self: center; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) .hp-light-tune, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) .hp-light-tune { grid-column: 2 / -1; grid-row: 2; display: flex; flex-direction: column; gap: 14px; align-self: center; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)):has(.hp-readings:not(:empty)) .hp-light-tune, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)):has(.hp-readings:not(:empty)) .hp-light-tune { align-self: end; }
+:host(.rail-right) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) .hp-light-tune .hp-swatches, :host(.rail-left) .hp-sheet.details-light .hp-sheet-body:has(.hp-sheet-big):has(.hp-light-tune, .hp-readings:not(:empty)) .hp-light-tune .hp-swatches { gap: 5px; }
+:host(.rail-right) .hp-sheet.details-light .hp-timer, :host(.rail-left) .hp-sheet.details-light .hp-timer { padding: 10px 12px; gap: 8px; }
+:host(.rail-right) .hp-sheet.details-light .hp-timer:not(.run) .hp-timer-label span, :host(.rail-left) .hp-sheet.details-light .hp-timer:not(.run) .hp-timer-label span { display: none; }
+:host(.rail-right) .hp-sheet.details-light .hp-timer-btns, :host(.rail-left) .hp-sheet.details-light .hp-timer-btns { gap: 5px; }
+:host(.rail-right) .hp-sheet.details-light .hp-timer-btns .hp-chip, :host(.rail-left) .hp-sheet.details-light .hp-timer-btns .hp-chip { padding: 0 9px; height: 32px; font-size: 13px; }
+/* Music: the cover beside the title. */
+:host(.rail-right) .hp-sheet.player .hp-player, :host(.rail-left) .hp-sheet.player .hp-player { grid-template-columns: 124px minmax(0, 1fr); column-gap: 16px; row-gap: 12px; align-items: end; }
+:host(.rail-right) .hp-sheet.player .hp-player-art, :host(.rail-left) .hp-sheet.player .hp-player-art { grid-column: 1; grid-row: 1 / span 2; width: 124px; height: 124px; aspect-ratio: auto; border-radius: 16px; align-self: center; }
+:host(.rail-right) .hp-sheet.player .hp-player-art .hp-player-noart, :host(.rail-left) .hp-sheet.player .hp-player-art .hp-player-noart { width: 44px; height: 44px; }
+:host(.rail-right) .hp-sheet.player .hp-player-main, :host(.rail-left) .hp-sheet.player .hp-player-main { display: contents; }
+:host(.rail-right) .hp-sheet.player .hp-player-meta, :host(.rail-left) .hp-sheet.player .hp-player-meta { grid-column: 2; grid-row: 1; align-self: end; text-align: left; }
+:host(.rail-right) .hp-sheet.player .hp-player-progress, :host(.rail-left) .hp-sheet.player .hp-player-progress { grid-column: 2; grid-row: 2; align-self: start; }
+:host(.rail-right) .hp-sheet.player .hp-player-btns, :host(.rail-left) .hp-sheet.player .hp-player-btns { grid-column: 1 / -1; grid-row: 3; }
+:host(.rail-right) .hp-sheet.player .hp-vol, :host(.rail-left) .hp-sheet.player .hp-vol { grid-column: 1 / -1; grid-row: 4; }
+:host(.rail-right) .hp-sheet.player .hp-player-source, :host(.rail-left) .hp-sheet.player .hp-player-source { grid-column: 1 / -1; grid-row: 5; }
+:host(.rail-right) .hp-sheet.player .hp-browse, :host(.rail-left) .hp-sheet.player .hp-browse { grid-column: 1 / -1; grid-row: 6; }
+
+/* Two-column popups (A200): set by duo.js on a popup that would still scroll. Details sit side by side.
+   Only CSS, nothing moves, so the live updates of a popup keep working. */
+.hp-backdrop.hp-cols .hp-rp-hero2.duo-from .side { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.hp-backdrop.hp-cols .hp-rp-hero2.duo-from .hp-rp-fact { flex-direction: column; align-items: flex-start; gap: 6px; overflow: hidden; }
+.hp-backdrop.hp-cols .hp-rp-hero2.duo-from .hp-rp-fact > div { width: 100%; }
+.hp-backdrop.hp-cols .hp-rp-hero2.duo-from .hp-rp-fact small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-backdrop.hp-cols .hp-rp-ctl { grid-auto-flow: row dense; }
+.hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.wide:not(.solo) { grid-column: auto; min-height: 112px; justify-content: flex-end; padding: 14px; }
+.hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.wide:not(.solo) .ic { top: 14px; transform: none; }
+.hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.wide:not(.solo) .quick { top: 10px; right: 10px; transform: none; }
+.hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.wide:not(.solo) .chev { top: auto; bottom: 12px; transform: none; }
+.hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.wide:not(.solo).expanded .chev { transform: rotate(180deg); }
+.hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.shades.wide:not(.solo) { padding: 14px; justify-content: flex-end; }
+.hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.shades.wide:not(.solo) .ic, .hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.shades.wide:not(.solo) .quick { top: 14px; transform: none; }
+.hp-backdrop.hp-cols .hp-rp-ctl > .hp-rp-ct.shades.wide:not(.solo) .chev { top: auto; bottom: 12px; }
+.hp-backdrop.hp-cols .hp-rp-ct.shades.wide:not(.solo) b, .hp-backdrop.hp-cols .hp-rp-ct.shades.wide:not(.solo) small { max-width: none; }
+.hp-backdrop.hp-cols .hp-rp-ct.shades.wide:not(.solo) .hp-rp-ctpos { left: 64px; right: 58px; top: 20px; bottom: auto; height: 28px; margin-top: 0; }
+/* Overview rows (lights, security, shades, climate, good night): two per line, name below the icon. */
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row { grid-template-columns: 38px minmax(0, 1fr); grid-template-areas: "ic right" "txt txt" "bri bri"; align-items: center; row-gap: 8px; padding: 11px 12px; }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row > .hp-ov-ic { grid-area: ic; }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row > .hp-ov-right { grid-area: right; justify-self: end; min-width: 0; }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row > .hp-ov-txt { grid-area: txt; }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row > .hp-ov-txt b, .hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row > .hp-ov-txt small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row > .hp-ov-bri { grid-area: bri; margin-top: 2px; }
+/* Rows that are fine already (good night) shrink to small chips at the end. */
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row.ok { grid-template-columns: 26px minmax(0, 1fr) auto; grid-template-areas: "ic txt right"; padding: 7px 10px; align-self: start; order: 1; }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row.ok > .hp-ov-ic { width: 26px; height: 26px; border-radius: 8px; --mdc-icon-size: 16px; }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row.ok > .hp-ov-txt small { display: none; }
+.hp-backdrop.hp-cols .hp-ov-list-rows:not(.hp-xm-rows) > .hp-ov-row.ok .hp-gn-check { width: 22px; height: 22px; --mdc-icon-size: 14px; }
+.hp-backdrop.hp-cols .hp-gn-hero { padding-top: 10px; padding-bottom: 10px; }
+.hp-backdrop.hp-cols .hp-gn-hero .hp-app-info { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: center; }
+.hp-backdrop.hp-cols .hp-gn-hero .hp-app-info > * { margin: 0; }
+.hp-backdrop.hp-cols .hp-gn-hero .hp-app-info > .hp-app-eta { grid-column: 1 / -1; }
+/* Security: summary and alarm side by side, the closed doors and windows and the detector line as one grid. */
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 6px; align-content: start; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > * { grid-column: 1 / -1; min-width: 0; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-banner:has(~ .hp-ov-alarm-card), .hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-banner ~ .hp-ov-alarm-card { grid-column: auto; margin: 0; padding: 10px 12px; gap: 10px; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-label:has(+ .hp-ov-closed) { margin-bottom: 0; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-closed { display: contents; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-closed > * { grid-column: auto; margin-top: 6px; min-width: 0; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-closed + .hp-ov-row.smoke { grid-column: auto; padding: 5px 8px; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 6px; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-closed + .hp-ov-row.smoke .hp-ov-ic { width: 22px; height: 22px; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-closed + .hp-ov-row.smoke .hp-ov-txt small { display: none; }
+.hp-backdrop.hp-cols .hp-sheet.ov-sec > .hp-sheet-body > .hp-ov-closed + .hp-ov-row.smoke .hp-ov-txt b { overflow: hidden; text-overflow: ellipsis; }
+/* Thermostat levels and weather days in two columns. */
+.hp-backdrop.hp-cols .hp-pk-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; }
+.hp-backdrop.hp-cols .hp-pk-levels > .hp-label { grid-column: 1 / -1; }
+.hp-backdrop.hp-cols .hp-wx-card .hp-wx-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(4, auto); grid-auto-flow: column; column-gap: 16px; }
+.hp-backdrop.hp-cols .hp-wx-card .hp-wx-day { grid-template-columns: 38px 40px 22px minmax(0, 1fr) 22px; gap: 5px; font-size: 13px; padding: 2px; }
+.hp-backdrop.hp-cols .hp-wx-card .hp-wx-day + .hp-wx-day { border-top: 0; }
+
 `;
 
 /** The font has to be declared on the page itself; shadow roots ignore @font-face. */

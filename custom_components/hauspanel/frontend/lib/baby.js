@@ -73,7 +73,7 @@ export function openBaby(ctx, cam) {
     h("div", { class: "hp-baby-axis" }), h("div", { class: "hp-baby-times" }));
 
   let tick = null;
-  const sheet = openSheet(ctx, { title: t("baby_title"), subtitle: area?.name, cls: "appliance baby", onClose: () => { clearInterval(tick); video.stop(); } });
+  const sheet = openSheet(ctx, { title: t("baby_title"), subtitle: area?.name, cls: "appliance baby", duo: { page: true }, onClose: () => { clearInterval(tick); video.stop(); } });
   // Night view only when switched on here.
   let night = false;
   const dim = btn("mdi:weather-night", t("baby_night"));

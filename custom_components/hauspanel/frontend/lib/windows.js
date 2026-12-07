@@ -88,6 +88,9 @@ export function windowsOf(hass, keep) {
   }
   for (const id of ids) {
     if (spoken.has(id) || !isWindowContact(hass, id) || !ok(id)) continue;
+    // A group of window contacts (Magic Areas, A214) only while none of its own contacts counts here.
+    const members = hass.states[id].attributes?.entity_id;
+    if (Array.isArray(members) && members.some((m) => m !== id && isWindowContact(hass, m) && ok(m))) continue;
     const state = windowState(hass, id, devs);
     if (state) out.push({ id, state, dev: deviceOf(hass, id), speaks: [] });
   }

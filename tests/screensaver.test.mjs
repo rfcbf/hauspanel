@@ -181,3 +181,28 @@ test("A146: the frame gives up an attempt that hangs well past the interval", as
   // One attempt is dropped long before the watchdog would notice.
   assert.ok(PHOTO_PREPARE_TIMEOUT_MS > 0 && PHOTO_PREPARE_TIMEOUT_MS <= 15000);
 });
+
+test("A211: darker at night by the sun, two times or a switch, and plain black on request", async () => {
+  const { saverNight, saverNightLook } = await import(LIB + "screensaver.js");
+  const { nightNow } = await import(LIB + "nightview.js");
+  const evening = new Date(2026, 11, 7, 17, 30);
+  const late = new Date(2026, 11, 7, 23, 0);
+  const sunUp = { states: { "sun.sun": { state: "above_horizon" } } };
+  const sunDown = { states: { "sun.sun": { state: "below_horizon" } } };
+  assert.equal(saverNight({}, sunDown, evening), true, "by the sun, as before");
+  assert.equal(saverNight({}, sunUp, evening), false);
+  const time = { saverDimWhen: "time", saverDimFrom: "22:00", saverDimTo: "06:00" };
+  assert.equal(saverNight(time, sunDown, evening), false, "17:30 in winter: photos keep running");
+  assert.equal(saverNight(time, sunUp, late), true);
+  const sw = { saverDimWhen: "entity", saverDimEntity: "input_boolean.night" };
+  assert.equal(saverNight(sw, { states: { "input_boolean.night": { state: "on" } } }, evening), true);
+  assert.equal(saverNight(sw, { states: { "input_boolean.night": { state: "off" } } }, late), false);
+  assert.equal(saverNight(sw, { states: { "input_boolean.night": { state: "unavailable" } } }, late), false);
+  assert.equal(saverNightLook({}, true), "clock");
+  assert.equal(saverNightLook({ saverDimLook: "black" }, true), "black");
+  assert.equal(saverNightLook({ saverDimLook: "black" }, false), "");
+  assert.equal(saverNightLook({ saverDim: false, saverDimLook: "black" }, true), "", "not darker at night: nothing");
+  // The night view keeps its own choice.
+  assert.equal(nightNow({ nightWhen: "time", nightFrom: "17:00", nightTo: "18:00" }, sunUp, evening), true);
+  assert.equal(nightNow(time, sunUp, late), false, "the screensaver's keys don't steer the night view");
+});

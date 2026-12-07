@@ -135,3 +135,18 @@ test("On now: Christmas devices only stay out when Christmas is on and the setti
   const p = xmasPrefs({ xmas: { on: true, hideOnNow: true, add: ["light.kitchen"], hide: ["switch.inflatable_snowman"] } });
   for (const id of Object.keys(hass.states)) assert.equal(out(id), xmasDevices(hass, p).includes(id), id);
 });
+
+test("A220: no window icon from the name, the registry icon first, and the room under the name (#152)", async () => {
+  const { xmasIcon, xmasSub } = await import(LIB + "christmas.js");
+  const hass = { states: { "light.deko_fenster": { state: "on", attributes: { friendly_name: "Dekoleuchte Fenster" } }, "switch.deko_fenster": { state: "off", attributes: { friendly_name: "Dekoleuchte Fenster" } },
+    "light.tree": { state: "on", attributes: { friendly_name: "Christmas tree" } }, "light.star_reg": { state: "on", attributes: { friendly_name: "Window star" } } },
+    entities: { "light.star_reg": { icon: "mdi:star-shooting" } } };
+  assert.equal(xmasIcon(hass, "light.deko_fenster"), "mdi:string-lights");
+  assert.equal(xmasIcon(hass, "switch.deko_fenster"), "mdi:power-socket-de");
+  assert.equal(xmasIcon(hass, "light.tree"), "mdi:pine-tree");
+  assert.equal(xmasIcon(hass, "light.star_reg"), "mdi:star-shooting", "the icon set in Home Assistant beats the name");
+  assert.equal(xmasSub("Living room", "12 W"), "Living room · 12 W");
+  assert.equal(xmasSub("Living room", null), "Living room");
+  assert.equal(xmasSub("", "12 W"), "12 W");
+  assert.equal(xmasSub("", null), "");
+});

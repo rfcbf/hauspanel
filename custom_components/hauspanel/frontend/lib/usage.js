@@ -2,6 +2,7 @@
 // integrations, and the usage block in the popup (now, today, 7 days, month, last 24 hours).
 import { h, icon, formatNumber, startOfDay, addDays, memo, devEntities, devIdx } from "./util.js";
 import { t } from "./i18n.js";
+import { hideMatcher } from "./model.js";
 
 const ON_WATTS = 2; // a plug drawing more than this counts as "on"
 
@@ -103,12 +104,13 @@ function areaOf(hass, id) {
  * switch's "…_state" never becomes the machine's state and a "select/event …programm" never its program.
  */
 export const APPLIANCE_SLOTS = [
-  ["state", ["sensor"], /_(zustand|betriebszustand|state|status|operation_state)$/, ["operation_state"]],
-  ["program", ["sensor", "select"], /_(programm|program|aktives_programm|active_program)$/, ["active_program"]],
+  // Samsung over LocalThings (A222, #153): machine_state (idle, active, pause), the cycle as a select, the time left in minutes.
+  ["state", ["sensor"], /_(zustand|betriebszustand|state|status|operation_state)$/, ["operation_state", "machine_state"]],
+  ["program", ["sensor", "select"], /_(programm|program|aktives_programm|active_program)$/, ["active_program", "washer_cycle_table_00", "washer_cycle_table_02", "dishwasher_cycle", "dryer_cycle_table_00", "dryer_cycle_table_03"]],
   ["phase", ["sensor"], /_(aktuelle_phase|current_phase|programmphase|program_phase|process_phase)$/, []],
-  ["progress", ["sensor"], /_(fortschritt|progress)$/, ["program_progress"]],
-  ["remaining", ["sensor"], /_(verbleibende_zeit|remaining_time|time_remaining|remaining_programm?e?_time)$/, []],
-  ["end", ["sensor"], /_(endzeit|finish_time|programm?e?_finish_time|fertig_um|finish_at)$/, ["finish_at", "program_finish_time"]],
+  ["progress", ["sensor"], /_(fortschritt|progress)$/, ["program_progress", "wash_progress_percentage", "progress_percentage"]],
+  ["remaining", ["sensor"], /_(verbleibende_zeit|remaining_time|time_remaining|remaining_programm?e?_time)$/, ["wash_remaining_minutes", "completion_minutes"]],
+  ["end", ["sensor"], /_(endzeit|finish_time|programm?e?_finish_time|fertig_um|finish_at)$/, ["finish_at", "program_finish_time", "finish_time"]],
   ["elapsed", ["sensor"], /_(verstrichene_zeit|elapsed_time|elapsed_program_time)$/, []],
   ["total", ["sensor"], /_(gesamtdauer|total_duration)$/, []],
   ["count", ["sensor"], /_(zyklusanzahl|cycle_count|count_started)$/, []],
@@ -116,7 +118,7 @@ export const APPLIANCE_SLOTS = [
   ["unload", ["button"], /_(als_entladen_markieren|mark_unloaded)$/, []],
   ["salt", null, /_(salz_fast_leer|salt_nearly_empty)$/, []],
   ["rinse", null, /_(klarspuler_fast_leer|rinse_aid_nearly_empty)$/, []],
-  ["door", ["binary_sensor", "sensor"], /_(tur|door|door_state)$/, []],
+  ["door", ["binary_sensor", "sensor"], /_(tur|door|door_state)$/, ["door_open"]],
   // Delayed start, only from Home Connect NG (#41): the clock that puts the start off (dishwasher) or sets
   // when it is done (washer), the start button, the remote start switch and the program's whole length.
   // These entities are named from the appliance's English keys, the button by its translation_key too.
@@ -206,14 +208,16 @@ export function applianceLeft(hass, a) {
  * Candidate appliance devices, room by room: Map(area → Set(devices)). One walk through the registry
  * for the whole house, so "which machines run?" doesn't walk it once per room (#47).
  */
-function applianceDevs(hass, only) {
+function applianceDevs(hass, only, hidden) {
   const stateRe = APPLIANCE_SLOTS[0][2];
   // A 3D printer has a state, progress and time left too, but it has its own tile and popup (printer.js).
   const printers = printerDevices(hass);
   const out = new Map();
   for (const e of Object.values(hass.entities)) {
     if (!e.device_id || !e.entity_id.startsWith("sensor.") || e.disabled_by) continue;
-    if (!(stateRe.test(e.entity_id) || e.translation_key === "operation_state")) continue;
+    // A machine whose state sensor is hidden, in Home Assistant or under Settings → Hiding, stays out (A209).
+    if (e.hidden || e.hidden_by || hidden?.(e.entity_id)) continue;
+    if (!(stateRe.test(e.entity_id) || e.translation_key === "operation_state" || e.translation_key === "machine_state")) continue;
     if (NOT_SLOT.state.test(e.entity_id) || printers.has(e.device_id)) continue;
     const area = areaOf(hass, e.entity_id);
     if (only !== undefined && area !== only) continue;
@@ -251,9 +255,9 @@ function applianceList(hass, area, devs, idx) {
  * Every household machine in the house, running or not: [{ dev, area, name, … }] with the sensor ids
  * of APPLIANCE_SLOTS. The chip needs the idle ones too, to know whether to offer itself at all (#102).
  */
-export function houseAppliances(hass, idx) {
+export function houseAppliances(hass, idx, hidden) {
   const out = [];
-  for (const [area, devs] of applianceDevs(hass)) {
+  for (const [area, devs] of applianceDevs(hass, undefined, hidden)) {
     for (const a of applianceList(hass, area, devs, idx)) {
       const d = hass.devices?.[a.dev];
       const name = d?.name_by_user || d?.name || a.state;
@@ -266,9 +270,9 @@ export function houseAppliances(hass, idx) {
 }
 
 /** Every appliance in the house that runs right now (washer, dryer, dishwasher …): [{ dev, name, text }]. */
-export function runningAppliances(hass, idx) {
+export function runningAppliances(hass, idx, hidden) {
   const out = [];
-  for (const [area, devs] of applianceDevs(hass)) {
+  for (const [area, devs] of applianceDevs(hass, undefined, hidden)) {
     for (const a of applianceList(hass, area, devs, idx)) {
       const text = applianceText(hass, a);
       if (!text) continue;
@@ -542,7 +546,10 @@ export function plugEntityFor(hass, dev, pick = {}, idx) {
 // ---- the same questions, answered once per update (see memo in util.js)
 
 /** The machines that run right now, for every part of one screen (see runningAppliances). */
-export const nowRunning = (ctx) => memo(ctx, "running", () => runningAppliances(ctx.hass, devIdx(ctx)));
+export const nowRunning = (ctx) => memo(ctx, "running", () => runningAppliances(ctx.hass, devIdx(ctx), applianceHide(ctx)));
+
+/** What Settings → Hiding keeps out, for the machines of chip, popup and "On now" (A209). */
+export const applianceHide = (ctx) => hideMatcher(ctx.hass, ctx.settings?.s?.hide);
 /** The machines of one room, every room from the one candidate list of the house (see applianceDevs). */
 export const roomAppliances = (ctx, area) => memo(ctx, `app:${area}`, () =>
   applianceList(ctx.hass, area, memo(ctx, "appDevs", () => applianceDevs(ctx.hass)).get(area), devIdx(ctx)));

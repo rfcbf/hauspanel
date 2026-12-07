@@ -4,7 +4,7 @@ import { h, icon, domainOf } from "./util.js";
 import { isOn, hideMatcher, countedLights } from "./model.js";
 import { openSheet } from "./dialogs.js";
 import { statusItems, isAlert, pillName, secLine } from "./securityview.js";
-import { runningAppliances } from "./usage.js";
+import { runningAppliances, applianceHide } from "./usage.js";
 import { t } from "./i18n.js";
 import { ring, btn, twoTap } from "./popkit.js";
 import { codePad } from "./overviews.js";
@@ -37,7 +37,7 @@ export function openGoodNight(ctx, sceneId) {
       fix: (ids) => ctx.hass.callService("cover", "close_cover", { entity_id: ids }), fixLabel: "gn_close" },
   ];
 
-  const sheet = openSheet(ctx, { title: t("gn_title"), subtitle: t("gn_sub"), cls: "appliance goodnight" });
+  const sheet = openSheet(ctx, { title: t("gn_title"), subtitle: t("gn_sub"), cls: "appliance goodnight", duo: { page: true, hero: ".hp-pr-dial" } });
   const rg = ring("hp-app-ring hp-ov-ring");
   const frac = h("b");
   const dial = h("div", { class: "hp-pr-dial" }, rg.svg, h("div", { class: "hp-app-center hp-ov-mid" }, frac, h("small", {}, t("gn_ready"))));
@@ -106,7 +106,7 @@ export function openGoodNight(ctx, sceneId) {
     status.dataset.phase = bad ? "pause" : "done";
     title.textContent = bad === 1 ? t("gn_one_open") : bad ? t("gn_n_open", { n: bad }) : t("gn_sleep_well");
     sub.textContent = alarmId ? t("gn_then_alarm") : t("gn_then_scene");
-    const run = runningAppliances(hs);
+    const run = runningAppliances(hs, undefined, applianceHide(ctx));
     apps.replaceChildren(h("span", { class: "hp-ov-ic" }, icon("mdi:washing-machine")),
       h("div", { class: "hp-ov-txt" }, h("b", {}, run.length === 1 ? t("gn_app_running") : run.length ? t("gn_apps_running", { n: run.length }) : t("gn_apps_none")), h("small", {}, run.map((a) => `${a.name} · ${a.text}`).join(" · "))),
       h("div", { class: "hp-ov-right" }, h("span", { class: "hp-gn-check" }, icon(run.length ? "mdi:information-outline" : "mdi:check"))));

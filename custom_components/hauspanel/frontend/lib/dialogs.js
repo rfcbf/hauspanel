@@ -4,9 +4,11 @@ import { h, icon, domainOf, entityName, once } from "./util.js";
 import { entityIcon, stateText, buildControls, hasControls, hasTilt, openMoreInfo, HAZARD, hazardInfo } from "./domains.js";
 import { usageBlock, meterSensors, deviceName, watts, applianceFor, applianceText } from "./usage.js";
 import { t } from "./i18n.js";
+import { MEALS_KEY, mealCalendars } from "./meals.js";
 import { timerBlock, canHaveTimer } from "./timers.js";
 import { openAppliance } from "./appliance.js";
 import { powerDeviceOf, powerDeviceState, powerDeviceIcon, thresholdRow } from "./powerdevice.js";
+import { duoSheet } from "./duo.js";
 
 /** Open a sheet inside the panel. Returns { el, body, close, update }. */
 /** Eat the rest of a tap (up, click) for a moment, everywhere. */
@@ -67,12 +69,13 @@ function swipeToClose(sheet, backdrop, close) {
   backdrop.addEventListener("touchmove", (e) => { if (e.target === backdrop) e.preventDefault(); }, { passive: false });
 }
 
-export function openSheet(ctx, { title, subtitle, cls = "", content, onClose, actions }) {
+export function openSheet(ctx, { title, subtitle, cls = "", content, onClose, actions, duo }) {
   const body = h("div", { class: "hp-sheet-body" });
-  const closeBtn = h("button", { class: "hp-round ghost", "aria-label": t("close") }, icon("mdi:close"));
+  const closeBtn = h("button", { class: "hp-round ghost hp-sheet-x", "aria-label": t("close") }, icon("mdi:close"));
   const head = h("div", { class: "hp-sheet-head" },
     h("div", { class: "hp-sheet-titles" }, h("div", { class: "hp-sheet-title" }, title || ""), subtitle ? h("div", { class: "hp-sheet-sub" }, subtitle) : null),
-    actions || null,
+    // A wrapper that takes no room of its own; on an iPhone Duo it lines the head buttons up next to the X (A199).
+    actions ? h("div", { class: "hp-sheet-tools" }, actions) : null,
     closeBtn);
   const sheet = h("div", { class: `hp-sheet ${cls}`, role: "dialog", "aria-modal": "true" }, head, body);
   const backdrop = h("div", { class: "hp-backdrop" }, sheet);
@@ -93,6 +96,7 @@ export function openSheet(ctx, { title, subtitle, cls = "", content, onClose, ac
       // Taps go through right away. The layer itself stays for the fade, and on a busy screen that timer can be late.
       backdrop.classList.add("closing");
       ctx.sheets.delete(api);
+      stopDuo?.();
       setTimeout(() => backdrop.remove(), 220);
       onClose?.();
     }),
@@ -113,6 +117,8 @@ export function openSheet(ctx, { title, subtitle, cls = "", content, onClose, ac
   swipeToClose(sheet, backdrop, () => api.close());
   ctx.layer.append(backdrop);
   ctx.sheets.add(api);
+  // iPhone Duo: a popup that does not fit below the side status bar takes the room next to it (A199).
+  const stopDuo = duoSheet(ctx, api, backdrop, duo);
   requestAnimationFrame(() => backdrop.classList.add("open"));
   return api;
 }
@@ -254,13 +260,15 @@ export function addDialog(ctx, { container, autoItems, onPick, domains, title, e
     items: [
       ...specials.filter((x) => x.area === g.id).map((x) => ({ id: x.key, special: x, key: `${x.name} ${x.sub || ""}`.toLowerCase() })),
       // Group helpers (a light group of a room) show up nowhere on their own, but can be added by hand.
-      ...[...g.all, ...(g.groups || [])].filter((id) => !domains || domains.includes(domainOf(id)))
+      ...[...g.all, ...(g.groups || []), ...(g.extra || [])].filter((id) => !domains || domains.includes(domainOf(id)))
         .map((id) => ({ id, key: `${(hass.states[id]?.attributes.friendly_name || "").toLowerCase()} ${id}` })),
     ],
   })).filter((x) => x.items.length);
   if (specials.length) groups.unshift({ g: { id: "_popups", name: t("popup_tiles"), icon: "mdi:star-four-points-outline" }, items: specials.map((x) => ({ id: x.key, special: x, key: `${x.name} ${x.sub || ""}`.toLowerCase() })) });
   // A to-do list as a card (#85).
   const todoCards = withLinks ? Object.keys(hass.states).filter((id) => id.startsWith("todo.")).map((id) => ({ key: `todo:${id}`, name: hass.states[id].attributes.friendly_name || id, icon: "mdi:format-list-checks", sub: t("todo_card_sub"), area: null })) : [];
+  // The meal plan from Mealie as a card (A206).
+  if (withLinks && mealCalendars(hass).length) todoCards.push({ key: MEALS_KEY, name: t("meal_plan"), icon: "mdi:silverware-fork-knife", sub: t("meals_card_sub"), area: null });
   if (todoCards.length) groups.unshift({ g: { id: "_todos", name: t("todo_cards"), icon: "mdi:format-list-checks" }, items: todoCards.map((x) => ({ id: x.key, special: x, key: `${x.name} ${x.sub}`.toLowerCase() })) });
   if (links.length) groups.unshift({ g: { id: "_links", name: t("links"), icon: "mdi:link-variant" }, items: links.map((x) => ({ id: x.key, special: x, key: `${x.name} ${x.sub}`.toLowerCase() })) });
   const open = new Set();

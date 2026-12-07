@@ -743,3 +743,61 @@ test("fork da casa: zonas do Frigate contam como movimento, não como presença 
   assert.equal(r.on, true);
   assert.deepEqual(r.ids.sort(), ["binary_sensor.hall_person_occupancy", "binary_sensor.sala_movimento"]);
 });
+
+test("A223: valves behind a Better Thermostat are no thermostats of their own, but can be added by hand", async () => {
+  const { buildModel, btValves } = await import(LIB + "model.js");
+  const clim = (action, t) => ({ state: "heat", attributes: { hvac_action: action, temperature: t, current_temperature: 20 } });
+  const hass = fakeHass({
+    areas: { living: { area_id: "living", name: "Living" }, bed: { area_id: "bed", name: "Bed" } },
+    devices: {
+      btl: { id: "btl", area_id: "living", name: "BT Living", via_device_id: "trv1" }, trv1: { id: "trv1", area_id: "living", name: "Valve Living" },
+      btb: { id: "btb", area_id: "bed", name: "BT Bed" }, trv2: { id: "trv2", area_id: "bed", name: "Valve Bed" },
+      x: { id: "x", area_id: "bed", name: "Plain thermostat" },
+    },
+    entities: {
+      "climate.bt_living": { device_id: "btl", platform: "better_thermostat" }, "climate.valve_living": { device_id: "trv1", platform: "zha" },
+      "climate.bt_bed": { device_id: "btb", platform: "better_thermostat" }, "climate.valve_bed": { device_id: "trv2", platform: "zha" },
+      "climate.plain": { device_id: "x", platform: "zha" },
+    },
+    states: {
+      "climate.bt_living": clim("heating", 21), "climate.valve_living": clim("heating", 23),
+      "climate.bt_bed": { ...clim("heating", 19), attributes: { ...clim("heating", 19).attributes, valve_method: '{"climate.valve_bed": "auto"}' } },
+      "climate.valve_bed": clim("heating", 24), "climate.plain": clim("idle", 18),
+    },
+  });
+  assert.deepEqual([...btValves(hass)].sort(), ["climate.valve_bed", "climate.valve_living"]);
+  const m = buildModel(hass, {});
+  const climates = m.all.filter((id) => id.startsWith("climate."));
+  assert.deepEqual(climates.sort(), ["climate.bt_bed", "climate.bt_living", "climate.plain"]);
+  assert.equal(climates.filter((id) => hass.states[id].attributes.hvac_action === "heating").length, 2, "two rooms heat: 2, not 4");
+  assert.ok(m.areaById.get("living").extra.includes("climate.valve_living"), "offered under Add devices");
+  // The same set-up with another platform: unchanged.
+  for (const e of Object.values(hass.entities)) if (e.platform === "better_thermostat") e.platform = "generic_thermostat";
+  assert.equal(btValves(hass).size, 0);
+  assert.equal(buildModel(hass, {}).all.filter((id) => id.startsWith("climate.")).length, 5);
+});
+
+test("A224: the climate card and chip count alike: two rooms heat, none heats, two thermostats in one room, no room", async () => {
+  const { climateSummary, shortRooms } = await import(LIB + "layouts.js");
+  const clim = (action) => ({ state: "heat", attributes: { hvac_action: action, current_temperature: 21 } });
+  const hass = fakeHass({
+    areas: { living: { area_id: "living", name: "Living" }, bed: { area_id: "bed", name: "Bed" } },
+    entities: { "climate.a": { area_id: "living" }, "climate.b": { area_id: "living" }, "climate.c": { area_id: "bed" }, "climate.d": {} },
+    states: { "climate.a": clim("heating"), "climate.b": clim("heating"), "climate.c": clim("heating"), "climate.d": clim("idle") },
+  });
+  const model = buildModel(hass, {});
+  const ctx = { model, settings: { s: {} } };
+  const ids = ["climate.a", "climate.b", "climate.c", "climate.d"];
+  let c = climateSummary(ctx, hass, ids);
+  assert.equal(c.heating, 3, "as many as the chip, each thermostat");
+  assert.deepEqual(c.rooms, ["Living", "Bed"], "each room once");
+  hass.states["climate.d"].attributes.hvac_action = "heating";
+  c = climateSummary(ctx, hass, ids);
+  assert.deepEqual(c.rooms, ["Living", "Bed", "Other"], "a thermostat without a room");
+  for (const id of ids) hass.states[id].attributes.hvac_action = "idle";
+  c = climateSummary(ctx, hass, ids);
+  assert.equal(c.heating, 0);
+  assert.deepEqual(c.rooms, []);
+  assert.equal(shortRooms(["Living", "Bed", "Kitchen", "Bath"]), "Living, Bed +2");
+  assert.equal(shortRooms(["Living"]), "Living");
+});

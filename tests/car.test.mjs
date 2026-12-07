@@ -356,3 +356,99 @@ test("A196: a car without a drive battery shows its tank in the ring and in its 
   // The electric one is unchanged.
   assert.equal(carText(kiaHouse(), "ev3"), "71 % · 402 km");
 });
+
+test("A208: the car tile's bar shows the level of its text, the tank for a petrol car, never the 12 V battery (#128)", async () => {
+  const { carTilePct } = await import(LIB + "car.js");
+  assert.equal(carTilePct(kiaHouse(), "ev3"), 71, "an electric car: its drive battery");
+  const ceed = kiaHouse();
+  delete ceed.states["sensor.ev3_ev_battery_level"];
+  delete ceed.entities["sensor.ev3_ev_battery_level"];
+  assert.equal(carTilePct(ceed, "ev3"), null, "no drive battery and no tank: no bar, not the 12 V one");
+  ceed.states["sensor.ev3_fuel_level"] = { entity_id: "sensor.ev3_fuel_level", state: "25", attributes: { unit_of_measurement: "%" } };
+  ceed.entities["sensor.ev3_fuel_level"] = { entity_id: "sensor.ev3_fuel_level", device_id: "ev3", platform: "kia_uvo", translation_key: "fuel_level" };
+  assert.equal(carTilePct(ceed, "ev3"), 25);
+  assert.equal(carTilePct(kiaHouse(), "smart"), 40, "a car read by name keeps its battery");
+});
+
+// A212 (#49): a smart #1 from smarthashtag, read by translation_key.
+const smartHouse = (platform = "smarthashtag") => {
+  const e = (key) => ({ device_id: "s1", platform, translation_key: key });
+  return fakeHass({
+    states: {
+      "sensor.smart_battery": pct(64), "sensor.smart_range": km(280), "sensor.smart_charging_status": "charging",
+      "sensor.smart_charger_connected": "True", "sensor.smart_charging_target": pct(90), "sensor.smart_odometer": km(12000),
+      "sensor.smart_12v_battery_state_of_charge": pct(95), "device_tracker.smart_s1": "home",
+    },
+    entities: {
+      "sensor.smart_battery": e("remaining_battery_percent"), "sensor.smart_range": e("remaining_range"),
+      "sensor.smart_charging_status": e("charging_status"), "sensor.smart_charger_connected": e("is_charger_connected"),
+      "sensor.smart_charging_target": e("charging_target_soc"), "sensor.smart_odometer": e("odometer"),
+      "sensor.smart_12v_battery_state_of_charge": e("main_battery_state_of_charge"), "device_tracker.smart_s1": { device_id: "s1", platform },
+    },
+  });
+};
+
+test("A212: a smart from smarthashtag is a car: drive battery, target, charging, plug, range; never the 12 V battery", async () => {
+  const { carCharging, carTilePct } = await import(LIB + "car.js");
+  const hass = smartHouse();
+  assert.ok(carDevices(hass).includes("s1"));
+  const s = carSlots(hass, "s1");
+  assert.equal(s.battery, "sensor.smart_battery");
+  assert.equal(s.chargeLimit, "sensor.smart_charging_target");
+  assert.equal(s.cable, "sensor.smart_charger_connected");
+  assert.equal(s.range, "sensor.smart_range");
+  assert.equal(s.tracker, "device_tracker.smart_s1");
+  assert.equal(cableIn(hass, s.cable), true);
+  assert.equal(carCharging(hass, s), true);
+  hass.states["sensor.smart_charging_status"].state = "dc_charging";
+  assert.equal(carCharging(hass, s), true, "fast charging is charging too");
+  assert.equal(carTilePct(hass, "s1"), 64);
+  // Without its drive battery the 12 V one never stands in.
+  delete hass.states["sensor.smart_battery"];
+  delete hass.entities["sensor.smart_battery"];
+  assert.notEqual(carSlots(hass, "s1").battery, "sensor.smart_12v_battery_state_of_charge");
+  // Another platform: not read by these keys.
+  assert.equal(carSlots(smartHouse("other_car"), "s1").chargeLimit, undefined);
+});
+
+// A221 (#148): a Nissan Qashqai from NissanConnect, set up in Portuguese, petrol without a fuel level.
+const nissanHouse = (extra = {}) => {
+  const e = (key) => ({ device_id: "q", platform: "nissan_connect", translation_key: key });
+  return fakeHass({
+    states: { "sensor.qashqai_autonomia": km(540), "sensor.qashqai_autonomia_ac": km(510), "sensor.qashqai_conta_quilometros": km(30120),
+      "sensor.qashqai_ultima_atualizacao": "2026-12-07T08:00:00Z", "device_tracker.qashqai_localizacao": "home", "binary_sensor.qashqai_portas": { state: "off", attributes: { device_class: "lock" } }, ...extra.states },
+    entities: { "sensor.qashqai_autonomia": e("range_ac_off"), "sensor.qashqai_autonomia_ac": e("range_ac_on"), "sensor.qashqai_conta_quilometros": e("odometer"),
+      "sensor.qashqai_ultima_atualizacao": e("last_updated"), "device_tracker.qashqai_localizacao": e("location"), "binary_sensor.qashqai_portas": e("doors_locked"), ...extra.entities },
+  });
+};
+
+test("A221: a Nissan with Portuguese ids is a car by its keys, a petrol one without a fuel level too, the ring shows the range", async () => {
+  const { carTilePct, ringSlot } = await import(LIB + "car.js");
+  const hass = nissanHouse();
+  assert.ok(carDevices(hass).includes("q"));
+  const s = carSlots(hass, "q");
+  assert.equal(s.range, "sensor.qashqai_autonomia");
+  assert.equal(s.mileage, "sensor.qashqai_conta_quilometros");
+  assert.equal(s.updated, "sensor.qashqai_ultima_atualizacao");
+  assert.equal(s.tracker, "device_tracker.qashqai_localizacao");
+  assert.equal(ringSlot(s), "range");
+  assert.equal(carText(hass, "q"), "540 km");
+  assert.equal(carTilePct(hass, "q"), null, "no level, no bar");
+  // Only the range with the air conditioning on: that is the range.
+  const ac = nissanHouse();
+  delete ac.states["sensor.qashqai_autonomia"];
+  delete ac.entities["sensor.qashqai_autonomia"];
+  assert.equal(carSlots(ac, "q").range, "sensor.qashqai_autonomia_ac");
+  // An electric Leaf: its battery.
+  const leaf = nissanHouse({ states: { "sensor.leaf_bateria": pct(55) }, entities: { "sensor.leaf_bateria": { device_id: "q", platform: "nissan_connect", translation_key: "battery_level" } } });
+  assert.equal(carText(leaf, "q"), "55 % · 540 km");
+  // Another platform with the same ids is no car (no range sensor by name, no keys).
+  const other = nissanHouse();
+  for (const e of Object.values(other.entities)) e.platform = "something";
+  assert.ok(!carDevices(other).includes("q"));
+});
+
+test("A212/A221: Volkswagen, Stellantis and Kia unchanged", () => {
+  assert.equal(carSlots(kiaHouse(), "ev3").battery, "sensor.ev3_ev_battery_level");
+  assert.equal(carText(kiaHouse(), "ev3"), "71 % · 402 km");
+});

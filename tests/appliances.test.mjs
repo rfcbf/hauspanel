@@ -593,3 +593,74 @@ test("HA 2026.12 split strip, outlet picked by hand: the switch plus the strip's
   assert.equal(link.switch, "switch.out_3");
   assert.deepEqual([...link.sensors].sort(), ["sensor.strip_energy", "sensor.strip_power"]);
 });
+
+// --- A209 (#102): hidden machines stay out, and the chip can stay on Home -------------------------
+test("A209: a machine whose state sensor is hidden, in HausPanel or in Home Assistant, no longer counts; the other stays", async () => {
+  const { houseAppliances } = await import(LIB + "usage.js");
+  const { hideMatcher } = await import(LIB + "model.js");
+  const twin = () => fakeHass({
+    areas: { kitchen: { area_id: "kitchen", name: "Kitchen" } },
+    devices: { hc: { id: "hc", area_id: "kitchen", name: "Dishwasher" }, wd: { id: "wd", area_id: "kitchen", name: "Spülmaschine WashData" } },
+    entities: {
+      "sensor.dishwasher_operation_state": { device_id: "hc", platform: "home_connect" }, "sensor.dishwasher_program_progress": { device_id: "hc", platform: "home_connect" },
+      "sensor.wd_state": { device_id: "wd", platform: "ha_washdata" }, "sensor.wd_progress": { device_id: "wd", platform: "ha_washdata" },
+    },
+    states: { "sensor.dishwasher_operation_state": "run", "sensor.dishwasher_program_progress": "40", "sensor.wd_state": "running", "sensor.wd_progress": "40" },
+  });
+  let hass = twin();
+  assert.deepEqual(runningAppliances(hass).map((a) => a.dev).sort(), ["hc", "wd"], "seen twice under two names");
+  const rule = hideMatcher(hass, { platforms: ["home_connect"] });
+  assert.deepEqual(runningAppliances(hass, undefined, rule).map((a) => a.dev), ["wd"]);
+  assert.deepEqual(houseAppliances(hass, undefined, rule).map((a) => a.dev), ["wd"]);
+  assert.deepEqual(runningAppliances(hass, undefined, hideMatcher(hass, { entities: ["sensor.wd_state"] })).map((a) => a.dev), ["hc"]);
+  hass = twin();
+  hass.entities["sensor.wd_state"].hidden = true;
+  assert.deepEqual(runningAppliances(hass).map((a) => a.dev), ["hc"], "hidden in Home Assistant");
+});
+
+test("A209: set to stay, the chip is on Home with Nothing running, not highlighted", async () => {
+  const { applianceChip } = await import(LIB + "appliance.js");
+  const quiet = [{ name: "Washer", phase: "off" }];
+  assert.equal(applianceChip(quiet).show, false);
+  const c = applianceChip(quiet, true);
+  assert.deepEqual([c.text, c.show, !!c.active, !!c.alert], ["Nothing running", true, false, false]);
+  assert.equal(applianceChip([], true).show, false, "no machine at all: still no chip");
+  assert.equal(applianceChip([{ name: "Washer", phase: "run" }], true).active, true);
+});
+
+// --- A222 (#153): Samsung over LocalThings, read by translation_key -----------------------------
+test("A222: a Samsung washer from LocalThings: state, program, time left, finish, progress and door by their keys", async () => {
+  const { readAppliance } = await import(LIB + "appliance.js");
+  const e = (key, platform = "localthings") => ({ device_id: "sw", platform, translation_key: key });
+  const house = (platform) => fakeHass({
+    areas: { bath: { area_id: "bath", name: "Bath" } },
+    devices: { sw: { id: "sw", area_id: "bath", name: "Waschmaschine" } },
+    entities: {
+      "sensor.waschmaschine_maschinenstatus": e("machine_state", platform), "sensor.waschmaschine_jobstatus": e("job_beginning_status", platform),
+      "sensor.waschmaschine_restzeit": e("wash_remaining_minutes", platform), "sensor.waschmaschine_fortschritt_prozent": e("wash_progress_percentage", platform),
+      "sensor.waschmaschine_endet": e("finish_time", platform), "select.waschmaschine_waschprogramm": e("washer_cycle_table_00", platform),
+      "binary_sensor.waschmaschine_klappe": e("door_open", platform),
+    },
+    states: {
+      "sensor.waschmaschine_maschinenstatus": "active", "sensor.waschmaschine_jobstatus": "wash",
+      "sensor.waschmaschine_restzeit": { state: "42", attributes: { unit_of_measurement: "min" } }, "sensor.waschmaschine_fortschritt_prozent": "35",
+      "sensor.waschmaschine_endet": "2026-12-07T12:00:00Z", "select.waschmaschine_waschprogramm": "cotton", "binary_sensor.waschmaschine_klappe": "off",
+    },
+  });
+  const hass = house("localthings");
+  const [a] = appliancesIn(hass, "bath");
+  assert.equal(a.state, "sensor.waschmaschine_maschinenstatus");
+  assert.equal(a.program, "select.waschmaschine_waschprogramm");
+  assert.equal(a.remaining, "sensor.waschmaschine_restzeit");
+  assert.equal(a.progress, "sensor.waschmaschine_fortschritt_prozent");
+  assert.equal(a.end, "sensor.waschmaschine_endet");
+  assert.equal(a.door, "binary_sensor.waschmaschine_klappe");
+  const r = readAppliance(hass, a);
+  assert.equal(r.phase, "run");
+  assert.equal(r.left, 42);
+  hass.states["sensor.waschmaschine_maschinenstatus"].state = "pause";
+  assert.equal(readAppliance(hass, a).phase, "pause");
+  hass.states["sensor.waschmaschine_maschinenstatus"].state = "idle";
+  assert.equal(readAppliance(hass, a).phase, "off");
+  assert.deepEqual(runningAppliances(hass).map((x) => x.dev), []);
+});

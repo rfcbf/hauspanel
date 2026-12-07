@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS = {
  * the Security page shows, doorbell, baby monitor, calendars and weather … Copying "the house" from
  * another panel takes these; looks, order and the Home screen stay as they are.
  */
-export const HOUSE_KEYS = ["hide", "secAllow", "doorbell", "baby", "calendars", "calColors", "todayMax", "onNowMax", "airLimits", "todos", "camControl", "headerPersons", "fuel", "links", "todoDone", "hueGroups", "weather", "meters", "maintIgnore", "nightCheck", "wasteDone", "wasteMark", "wasteAlways", "sceneConfirm", "energyPick", "gridMerge", "notices", "modes", "leaveSkip", "leaveAdd", "uncounted", "tapToggle", "confirmSwitch", "windowHeat", "airHint", "hazardHint", "haNotes", "editLock", "editPin", "xmas", "plugPick", "powerDevices", "roomPower", "roomPowerEnergy", "weatherTemp", "roomClimate", "roomPics", "personMap", "personTravel", "adminRules"];
+export const HOUSE_KEYS = ["hide", "secAllow", "doorbell", "baby", "calendars", "calColors", "todayMax", "onNowMax", "airLimits", "todos", "camControl", "headerPersons", "fuel", "links", "todoDone", "hueGroups", "weather", "meters", "maintIgnore", "nightCheck", "wasteDone", "wasteMark", "wasteAlways", "appliancesAlways", "homeBlocks", "poolPick", "sceneConfirm", "energyPick", "gridMerge", "notices", "modes", "leaveSkip", "leaveAdd", "uncounted", "tapToggle", "confirmSwitch", "windowHeat", "airHint", "hazardHint", "haNotes", "editLock", "editPin", "xmas", "plugPick", "powerDevices", "roomPower", "roomPowerEnergy", "weatherTemp", "roomClimate", "roomPics", "personMap", "personTravel", "adminRules"];
 const houseContainer = (k) => k.startsWith("security:");
 
 /** The settings after taking `from` (another panel's) into `to`: "house" or "all". Neither is changed. */
@@ -58,6 +58,7 @@ export const DEFAULT_DEVICE = {
   tileCols: "auto", // auto = from the width; 2 to 6 = that many columns (wall tablets only)
   hideSidebar: false,
   camsPerPage: 6, // Security layout
+  popupCols: "auto", // two-column popups: auto = only with the status bar on the side (iPhone Duo), on, off
 };
 
 const DEVICE_KEY = "hauspanel.device";

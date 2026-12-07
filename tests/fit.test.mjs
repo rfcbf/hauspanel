@@ -158,3 +158,77 @@ test("fork da casa: com comfy, sem espaço os cartões não encolhem abaixo do m
   // Sem comfy fica como antes: o menor possível.
   assert.equal(planTiles(cards(20), 900, 264, { gap: 12 }).h, 80);
 });
+
+test("A198: railSide finds a status bar down the side, only upright and above the threshold", async () => {
+  const { railSide } = await import(LIB + "fit.js");
+  assert.equal(railSide({ t: 20, r: 84, b: 0, l: 0 }, 466, 678), "right", "iPhone Duo closed, upright");
+  assert.equal(railSide({ l: 84, r: 0 }, 466, 678), "left");
+  assert.equal(railSide({ t: 59, r: 0, b: 34, l: 0 }, 402, 874), null, "a normal iPhone upright has no side inset");
+  assert.equal(railSide({ t: 0, r: 59, b: 21, l: 59 }, 874, 402), null, "landscape keeps its own rules");
+  assert.equal(railSide({ r: 6 }, 466, 678), null, "below the threshold");
+  assert.equal(railSide({}, 466, 678), null);
+  assert.equal(railSide(undefined, 0, 0), null);
+});
+
+test("A198: favourites always get an even number of columns, at least two", async () => {
+  const { favCols, planTiles } = await import(LIB + "fit.js");
+  assert.equal(favCols(370, 12), 4);
+  assert.equal(favCols(434, 12), 4, "5 would fit, but 4 leaves no empty column");
+  assert.equal(favCols(594, 12), 6, "7 would fit");
+  assert.equal(favCols(120, 12), 2, "very narrow");
+  assert.equal(favCols(20, 12), 2);
+  // Fitting a favourites grid on a tablet also picks an even count.
+  const cards = Array.from({ length: 6 }, () => ({ w: 2, h: 2 }));
+  for (const W of [700, 900, 1100, 1300]) {
+    const p = planTiles(cards, W, 600, { gap: 12, even: true });
+    assert.equal(p.c % 2, 0, `${W}: ${p.c} columns`);
+  }
+  // A count set by hand stays as it is.
+  assert.equal(planTiles(cards, 900, 600, { gap: 12, cols: 3, even: true }).c, 3);
+});
+
+test("A201: duoMode gives each popup a fixed place next to the status bar", async () => {
+  const { duoMode } = await import(LIB + "fit.js");
+  assert.equal(duoMode({ rail: null, page: true, hasHero: true }), 0, "no side status bar: nothing moves");
+  assert.equal(duoMode({ rail: "right", page: false, hasHero: true }), 0, "a window stays a window below the status bar");
+  assert.equal(duoMode({ rail: "right", page: true, hasHero: false }), 1, "a page without a picture: only the title moves up");
+  assert.equal(duoMode({ rail: "left", page: true, hasHero: true }), 2, "a page with a picture: the picture moves up too");
+  assert.equal(duoMode(), 0);
+});
+
+test("A200: two-column popups are on with the side status bar, on demand elsewhere, never too narrow", async () => {
+  const { colsOn, colsStep, COLS_MIN } = await import(LIB + "fit.js");
+  assert.equal(colsOn("auto", "right"), true, "automatic with the side status bar (iPhone Duo)");
+  assert.equal(colsOn("auto", "left"), true);
+  assert.equal(colsOn("auto", null), false, "automatic on a normal phone: off");
+  assert.equal(colsOn(undefined, "right"), true, "no setting yet counts as automatic");
+  assert.equal(colsOn(undefined, null), false);
+  assert.equal(colsOn("on", null), true, "switched on by hand");
+  assert.equal(colsOn("off", "right"), false, "switched off by hand, also on the Duo");
+  assert.equal(colsOn("nonsense", null), false);
+  assert.equal(COLS_MIN, 360);
+  assert.equal(colsStep({ on: true, width: 422, overflows: true }), true, "Duo page: 422 px of content, still scrolls");
+  assert.equal(colsStep({ on: true, width: 422, overflows: false }), false, "fits already: stays one column");
+  assert.equal(colsStep({ on: true, width: 311, overflows: true }), false, "small iPhone: too narrow even when on");
+  assert.equal(colsStep({ on: true, width: 360, overflows: true }), true, "exactly the limit");
+  assert.equal(colsStep({ on: false, width: 600, overflows: true }), false, "off");
+  assert.equal(colsStep(), false);
+  // The room tiles want two columns from the start; a tap never switches a popup over.
+  assert.equal(colsStep({ on: true, width: 402, overflows: false, always: true }), true, "room on the Duo: two columns although it fits");
+  assert.equal(colsStep({ on: true, width: 311, always: true }), false, "too narrow stays one column");
+  assert.equal(colsStep({ on: false, width: 600, always: true }), false, "off wins");
+  assert.equal(colsStep({ on: true, width: 422, overflows: true, touched: true }), false, "after a tap: an opened list just scrolls");
+  assert.equal(colsStep({ on: true, width: 422, overflows: false, always: true, touched: true }), true, "set from the start, not by the tap");
+});
+
+test("duoClear: a Duo page that fits below the status bar stays below it, kept after a tap", async () => {
+  const { duoClear } = await import("../custom_components/hauspanel/frontend/lib/fit.js");
+  assert.equal(duoClear({ page: true, need: 450, avail: 480 }), true);
+  assert.equal(duoClear({ page: true, need: 520, avail: 480 }), false);
+  assert.equal(duoClear({ page: true, need: 481, avail: 480 }), true); // a pixel of rounding
+  assert.equal(duoClear({ page: false, need: 100, avail: 480 }), false);
+  assert.equal(duoClear({ page: true, need: 0, avail: 480 }), false); // not laid out yet
+  // After the first tap it keeps what it was, even when a list opens or closes.
+  assert.equal(duoClear({ page: true, need: 700, avail: 480, touched: true, was: true }), true);
+  assert.equal(duoClear({ page: true, need: 200, avail: 480, touched: true, was: false }), false);
+});

@@ -24,3 +24,23 @@ test("A172: folding and hiding the sidebar on a tab are two different things (#1
   assert.equal(sideShownOn({ hideOn: ["page:garden"] }, "page:garden"), false);
   assert.equal(sideShownOn(undefined, undefined), true);
 });
+
+test("A207: the sidebar width per screen, automatic without a known value", async () => {
+  const { sideWidthOf } = await import(LIB + "layouts.js");
+  assert.equal(sideWidthOf({ sideWidth: 340 }), 340);
+  assert.equal(sideWidthOf({ sideWidth: "380" }), 380);
+  assert.equal(sideWidthOf({}), null);
+  assert.equal(sideWidthOf({ sideWidth: 0 }), null);
+  assert.equal(sideWidthOf({ sideWidth: 999 }), null, "only the offered widths");
+  assert.equal(sideWidthOf(undefined), null);
+});
+
+test("A210: the blocks of Home in their own order, a hidden one left out, unknown keys ignored", async () => {
+  const { homeBlockOrder, HOME_BLOCKS } = await import(LIB + "layouts.js");
+  assert.deepEqual(homeBlockOrder({}), HOME_BLOCKS);
+  assert.deepEqual(homeBlockOrder({}), ["chips", "scenes", "notices", "rooms"]);
+  assert.deepEqual(homeBlockOrder({ homeBlocks: { order: ["notices", "chips"] } }), ["notices", "chips", "scenes", "rooms"]);
+  assert.deepEqual(homeBlockOrder({ homeBlocks: { order: ["rooms", "nonsense", "chips"], hidden: ["scenes"] } }), ["rooms", "chips", "notices"]);
+  assert.deepEqual(homeBlockOrder({ homeBlocks: null }), HOME_BLOCKS);
+  assert.deepEqual(homeBlockOrder(undefined), HOME_BLOCKS);
+});

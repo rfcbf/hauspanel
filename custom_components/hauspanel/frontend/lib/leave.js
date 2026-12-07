@@ -1,7 +1,7 @@
 // "Leaving home": what is still open, on or playing, and one button that switches it all off and locks.
 // Before that, Home Assistant takes a snapshot (scene.create), so "Undo" puts lights and music back.
 import { h, icon, domainOf, entityName } from "./util.js";
-import { isOn, countedLights, isWarningPlatform } from "./model.js";
+import { isOn, countedLights, isWarningPlatform, dedupeSensorGroups, hideMatcher } from "./model.js";
 import { openSheet, addDialog } from "./dialogs.js";
 import { entityIcon, stateText } from "./domains.js";
 import { sortable } from "./drag.js";
@@ -76,9 +76,12 @@ export function leaveItems(ctx, hass) {
   const wins = windowsOf(hass, openOk);
   for (const w of wins) if (w.state === "open") open.push(w.id);
   const tilted = wins.filter((w) => w.state === "tilted").map((w) => w.id);
+  // A group of contacts (Magic Areas) only while its own contacts are not listed (A214).
+  const once = new Set(dedupeSensorGroups(hass, [...open, ...tilted]));
+  for (const list of [open, tilted]) list.splice(0, list.length, ...list.filter((id) => once.has(id)));
   const locks = all.filter((id) => keep(id) && domainOf(id) === "lock" && hass.states[id].state === "unlocked" && notCar(id) && !/bediensperre|child|kindersicherung/i.test(id));
   const covers = all.filter((id) => keep(id) && domainOf(id) === "cover" && ["garage", "gate"].includes(hass.states[id].attributes.device_class) && hass.states[id].state === "open");
-  const apps = runningAppliances(hass);
+  const apps = runningAppliances(hass, undefined, hideMatcher(hass, ctx.settings?.s?.hide));
   const heat = all.filter((id) => keep(id) && domainOf(id) === "climate" && inHouse(id) && !hass.entities?.[id]?.hidden && isHeating(hass.states[id]));
   // Only what is still there: an entity that has vanished should not keep a line in the window.
   const skipped = [...skip].filter((id) => hass.states[id]);

@@ -393,6 +393,8 @@ export function buildControls(ctx, entityId, mode = "card") {
 
   if (d === "light") {
     const modes = st0.attributes.supported_color_modes || [];
+    // In the popup the colour controls share a box, so a narrow screen can put them beside the slider.
+    const tune = mode === "sheet" ? h("div", { class: "hp-light-tune" }) : root;
     const dims = modes.some((m) => m !== "onoff");
     if (dims) {
       const send = throttle((v) => call("light", "turn_on", { brightness_pct: v }), 350);
@@ -413,7 +415,7 @@ export function buildControls(ctx, entityId, mode = "card") {
         onChange: (v) => call("light", "turn_on", { color_temp_kelvin: v }),
       });
       s.style.background = `linear-gradient(90deg, ${kelvinCss(min)}, ${kelvinCss(max)})`;
-      root.append(s);
+      tune.append(s);
       updaters.push((st) => s.update(st.attributes.color_temp_kelvin));
     }
     if (modes.some((m) => ["hs", "xy", "rgb", "rgbw", "rgbww"].includes(m))) {
@@ -425,8 +427,9 @@ export function buildControls(ctx, entityId, mode = "card") {
           })
         )
       );
-      root.append(row);
+      tune.append(row);
     }
+    if (tune !== root && tune.childElementCount) root.append(tune);
   } else if (d === "lock" && mode === "sheet") {
     // Locks: Lock and Unlock as big buttons, Open (unlatch) when the lock can.
     const big = (ic, label, svc, cls) => {
@@ -611,7 +614,8 @@ function climateRing(ctx, entityId, mode, updaters) {
     sub.textContent = cur != null ? `${t("now")} ${formatNumber(ctx.hass, cur, 1)}°` : "";
     ring.dataset.mode = st.state;
   };
-  const send = () => ctx.hass.callService("climate", "set_temperature", { entity_id: entityId, temperature: target });
+  // Nothing to send to a thermostat that takes no target (A213, #146).
+  const send = () => hasTarget(ctx.hass.states[entityId]) && ctx.hass.callService("climate", "set_temperature", { entity_id: entityId, temperature: target });
   const fromEvent = (e) => {
     const r = svg.getBoundingClientRect();
     let ang = (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
@@ -710,7 +714,9 @@ export function linkedCover(hass, entityId, cache = {}) {
   if (!st || !GATE_SENSOR.has(st.attributes.device_class)) return null;
   const dev = hass.entities?.[entityId]?.device_id;
   if (dev) {
-    const same = devEntities(hass, dev, cache.idx ||= devIndex(hass)).find((e) => e.entity_id.startsWith("cover.") && hass.states[e.entity_id]);
+    // Only a gate, garage or door on the same device, never a shutter (A214, #133).
+    const same = devEntities(hass, dev, cache.idx ||= devIndex(hass)).find((e) => e.entity_id.startsWith("cover.") && hass.states[e.entity_id]
+      && GATE_COVER.has(hass.states[e.entity_id].attributes?.device_class));
     if (same) return same.entity_id;
   }
   const words = (st.attributes.friendly_name || "").toLowerCase().replace(FILLER, " ").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);

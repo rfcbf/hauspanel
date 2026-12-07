@@ -462,7 +462,7 @@ export function openWallbox(ctx, dev) {
  * { label, row, paint(hass) }. Taps are gathered for a moment before the value goes out, and the value
  * picked here shows until the charger has answered (ten seconds at the latest).
  */
-function stepRow(ctx, id, text, unit) {
+export function stepRow(ctx, id, text, unit) {
   const label = h("div", { class: "hp-group-label" }, text);
   const val = h("b");
   let want = null; // picked here, not confirmed by the charger yet

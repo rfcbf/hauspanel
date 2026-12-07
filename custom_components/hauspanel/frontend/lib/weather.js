@@ -262,7 +262,7 @@ export function weatherChip(ctx) {
 
 export function openWeather(ctx) {
   const hass = ctx.hass;
-  const sheet = openSheet(ctx, { title: t("weather"), cls: "weather" });
+  const sheet = openSheet(ctx, { title: t("weather"), cls: "weather", duo: { page: true, hero: ".hp-wx-mini" } });
   const draw = () => {
     const c = ctx.weather.current();
     sheet.body.replaceChildren();
@@ -287,7 +287,13 @@ export function openWeather(ctx) {
     ].filter(Boolean).slice(0, 4);
     const sky = skyHero(c, sun, n, moon, hass.config?.latitude < 0);
     if (facts.length) sky.append(h("div", { class: "hp-wx-facts" }, facts.map(([ic, v, l, cls]) => h("div", { class: cls || "" }, icon(ic), h("b", {}, v), h("small", {}, l)))));
-    sheet.body.append(sky);
+    // iPhone Duo (A199, A201): up next to the status bar only the sun (or the moon) and the temperature, without
+    // a box; the big sky below turns into a smaller card with the weather and the facts. Without a sun or moon in
+    // the sky (rain, clouds, fog) the weather's own icon stands there instead.
+    const mini = skyHero(c, sun, n, moon, hass.config?.latitude < 0);
+    mini.classList.add("duo-mini");
+    if (!mini.querySelector(".sun, .moon")) mini.append(h("div", { class: "wx-ic" }, icon(WEATHER_ICONS[c.condition] || "mdi:weather-cloudy")));
+    sheet.body.append(sky, h("div", { class: "hp-wx-mini duo-only" }, mini, h("b", {}, n(c.temperature))));
     const hourly = ctx.weather.hourly.slice(0, 24);
     if (hourly.length > 2) sheet.body.append(h("div", { class: "hp-wx-card" }, h("div", { class: "hp-wx-cardhead" }, t("next_hours")), hourCurve(hass, hourly, n)));
     const daily = ctx.weather.daily.slice(0, 7);

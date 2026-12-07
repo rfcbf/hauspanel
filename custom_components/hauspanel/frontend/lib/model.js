@@ -118,6 +118,16 @@ export function dedupeGroups(hass, ids) {
 }
 
 /**
+ * Groups of door or window sensors (A214, #133), like the aggregates of Magic Areas or Home Assistant's own
+ * binary sensor groups: a binary sensor that lists its contacts in entity_id. It drops out of a list while
+ * one of its own contacts is in the same list; with the contacts hidden it stays and stands for them.
+ */
+export const isSensorGroup = (hass, id) => typeof id === "string" && id.startsWith("binary_sensor.") && Array.isArray(hass?.states?.[id]?.attributes?.entity_id);
+export function dedupeSensorGroups(hass, ids, present = new Set(ids)) {
+  return ids.filter((id) => !isSensorGroup(hass, id) || !hass.states[id].attributes.entity_id.some((m) => m !== id && present.has(m)));
+}
+
+/**
  * Lights marked "not counted" in edit mode: a word clock, an aquarium or a night light that is on
  * almost always. They keep their tile and switch as usual, but they are left out wherever lights are
  * counted (room card, dots, the Light chip) or switched together (room, floor and home buttons,
@@ -267,8 +277,36 @@ export function cardPicture(url) {
   return url.replace(/^(\/api\/image\/serve\/[^/]+)\/original$/, "$1/512x512");
 }
 
+/**
+ * The radiator valves behind a Better Thermostat (A223, mail Sven): the climate entities of the valves it drives.
+ * Better Thermostat keeps their own climate entities, so each room would show and count twice. Found through the
+ * registry and its attributes, never by name: the valve's device is the Better Thermostat device's via_device, or
+ * the valve sits on the same device (one valve bound to it), or the valve's entity id is a key of valve_method,
+ * batteries or errors (an object, or JSON text). The Better Thermostat entity itself is never one.
+ */
+export function btValves(hass) {
+  const out = new Set();
+  const ents = Object.values(hass?.entities || {});
+  const bts = ents.filter((e) => e.platform === "better_thermostat" && e.entity_id?.startsWith("climate."));
+  if (!bts.length) return out;
+  const isValve = (id) => typeof id === "string" && id.startsWith("climate.") && hass.entities?.[id]?.platform !== "better_thermostat";
+  const keysOf = (v) => {
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch { return []; } }
+    return v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : [];
+  };
+  for (const bt of bts) {
+    const dev = bt.device_id && hass.devices?.[bt.device_id];
+    const near = new Set([bt.device_id, dev?.via_device_id].filter(Boolean));
+    for (const e of ents) if (near.has(e.device_id) && isValve(e.entity_id)) out.add(e.entity_id);
+    const a = hass.states?.[bt.entity_id]?.attributes || {};
+    for (const k of ["valve_method", "batteries", "errors"]) for (const id of keysOf(a[k])) if (isValve(id)) out.add(id);
+  }
+  return out;
+}
+
 export function buildModel(hass, hide) {
   const hidden = hideMatcher(hass, hide);
+  const valves = btValves(hass);
   const areas = new Map();
   const floors = hass.floors || {};
   for (const a of Object.values(hass.areas || {})) {
@@ -287,13 +325,14 @@ export function buildModel(hass, hide) {
       pm25: null,
       all: [],
       groups: [],
+      extra: [],
     });
   }
   const model = {
     areas: [],
     areaById: areas,
     areaOf: {},
-    unassigned: { id: "_other", name: null, icon: "mdi:home-outline", tiles: [], scenes: [], sensors: [], all: [], groups: [] },
+    unassigned: { id: "_other", name: null, icon: "mdi:home-outline", tiles: [], scenes: [], sensors: [], all: [], groups: [], extra: [] },
     weather: [],
     calendars: [],
     todos: [],
@@ -325,6 +364,12 @@ export function buildModel(hass, hide) {
     const areaId = reg?.area_id || dev?.area_id || null;
     const area = (areaId && areas.get(areaId)) || model.unassigned;
 
+    // A valve behind a Better Thermostat (A223): not shown or counted on its own, but it can be added by hand.
+    if (valves.has(entityId)) {
+      model.areaOf[entityId] = area.id;
+      area.extra.push(entityId);
+      return;
+    }
     if (isHelperGroup(hass, entityId, reg)) {
       // A group helper stays out of the room on its own, but can be added by hand (see the add dialog).
       // "All off" scripts stay out for good: they only do what the room's own buttons already do.

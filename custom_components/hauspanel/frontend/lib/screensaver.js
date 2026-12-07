@@ -8,14 +8,42 @@ import { photoFrame } from "./photos.js";
 /** Minutes to choose from in Settings → This screen (0 = off). */
 export const SAVER_MINUTES = [0, 2, 5, 15, 30];
 
-/** Night: sun.sun below the horizon, or without it 22:00 to 6:00. */
-export function isNight(hass, now = new Date()) {
+/** "HH:MM" as minutes after midnight, or null. */
+const toMin = (v) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? "").trim());
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+/**
+ * Whether it is night by one choice (A103, A211): `when` "sun" (sun.sun below the horizon, without it 22:00 to
+ * 6:00), "time" (between `from` and `to`, also across midnight) or "entity" (while that switch is on; unavailable
+ * or missing counts as day). The night view and the screensaver each keep their own choice.
+ */
+export function nightWindow({ when, entity, from, to } = {}, hass, now = new Date()) {
+  if (when === "entity") return hass?.states?.[entity]?.state === "on";
+  if ((when || "sun") === "time") {
+    const f = toMin(from ?? "22:00");
+    const e = toMin(to ?? "06:00");
+    if (f == null || e == null || f === e) return false;
+    const m = now.getHours() * 60 + now.getMinutes();
+    return f < e ? m >= f && m < e : m >= f || m < e;
+  }
   const s = hass?.states?.["sun.sun"]?.state;
   if (s === "below_horizon") return true;
   if (s === "above_horizon") return false;
   const hr = now.getHours();
   return hr >= 22 || hr < 6;
 }
+
+/** Night by the sun: sun.sun below the horizon, or without it 22:00 to 6:00. */
+export const isNight = (hass, now = new Date()) => nightWindow({}, hass, now);
+
+/** Night for the screensaver of this screen (A211): by the sun, two times or a switch, like the night view. */
+export const saverNight = (dev, hass, now = new Date()) =>
+  nightWindow({ when: dev?.saverDimWhen, entity: dev?.saverDimEntity, from: dev?.saverDimFrom, to: dev?.saverDimTo }, hass, now);
+
+/** What the screensaver shows at night: "clock" (dimmed, as before), "black" (a black screen, a tap wakes it) or "" by day or undimmed. */
+export const saverNightLook = (dev, night) => (night && dev?.saverDim !== false ? (dev?.saverDimLook === "black" ? "black" : "clock") : "");
 
 /** Layouts that get a screensaver: the wall layouts, not the phone and not the security screen (it has its own). */
 export const saverLayout = (layout) => !["phone", "security"].includes(layout);
@@ -78,7 +106,7 @@ export function screensaver(ctx, root) {
       h("span", {}, e.allDay ? t("all_day") : formatTime(hass, e.start)), h("b", {}, e.summary))));
 
     const dev = ctx.settings.device;
-    const night = isNight(hass, now);
+    const night = saverNight(ctx.settings.device, hass, now);
     const withPhotos = saverPhotosOn(dev, night);
     if (el && withPhotos !== el.classList.contains("photos")) {
       el.classList.toggle("photos", withPhotos);
@@ -88,7 +116,9 @@ export function screensaver(ctx, root) {
     // Moves a little every minute so nothing burns into the screen (over photos only a little, in its corner).
     const [mx, my] = withPhotos ? [4, 3] : [24, 20];
     box.style.transform = `translate(${Math.round((Math.random() - 0.5) * mx)}vw, ${Math.round((Math.random() - 0.5) * my)}vh)`;
-    el?.classList.toggle("night", dev.saverDim !== false && night);
+    const look = saverNightLook(dev, night);
+    el?.classList.toggle("night", !!look);
+    el?.classList.toggle("black", look === "black");
   };
 
   const show = (force = false) => {

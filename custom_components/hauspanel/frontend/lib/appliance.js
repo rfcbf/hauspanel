@@ -3,7 +3,7 @@
 import { h, icon, formatTime } from "./util.js";
 import { openMoreInfo } from "./domains.js";
 import { openSheet, plugPickDialog } from "./dialogs.js";
-import { watts, formatWatts, usageBlock, plugEntityFor, applianceSlots, applianceState, applianceLeft, houseAppliances } from "./usage.js";
+import { watts, formatWatts, usageBlock, plugEntityFor, applianceSlots, applianceState, applianceLeft, houseAppliances, applianceHide } from "./usage.js";
 import { btn, twoTap } from "./popkit.js";
 import { leftText } from "./timers.js";
 import { t } from "./i18n.js";
@@ -90,7 +90,7 @@ export function stateLabel(r) {
  * A machine that is done but still full is the whole point of the chip, so it is named before one that
  * merely runs: nobody needs reminding that the washer is washing, but a full dryer is forgotten (#102).
  */
-export function applianceChip(list) {
+export function applianceChip(list, always = false) {
   const all = Array.isArray(list) ? list : [];
   const done = all.filter((a) => a.phase === "done");
   const run = all.filter((a) => a.phase === "run" || a.phase === "pause");
@@ -98,7 +98,8 @@ export function applianceChip(list) {
   if (done.length > 1) return { text: t("app_chip_n_done", { n: done.length }), show: true, alert: true };
   if (run.length === 1) return { text: t("app_chip_running", { name: run[0].name }), show: true, active: true };
   if (run.length > 1) return { text: t("app_chip_n_running", { n: run.length }), show: true, active: true };
-  return { text: all.length ? t("app_chip_idle") : "–", show: false };
+  // Set to stay (A209): on Home with "Nothing running", but not highlighted.
+  return { text: all.length ? t("app_chip_idle") : "–", show: !!always && all.length > 0 };
 }
 
 // ---- delayed start (Home Connect NG, #41)
@@ -390,7 +391,7 @@ export function openAppliance(ctx, dev, { plug } = {}) {
   const pickBtn = h("button", { class: "hp-chip small" }, icon("mdi:power-plug-outline"), t("app_socket_pick"));
   const pickRow = h("div", { class: "hp-plug-pick" }, pickBtn);
 
-  const sheet = openSheet(ctx, { title: name, subtitle: area, cls: "appliance" });
+  const sheet = openSheet(ctx, { title: name, subtitle: area, cls: "appliance machine" });
   more.addEventListener("click", () => {
     sheet.close();
     openMoreInfo(ctx.root, s.state);
@@ -484,7 +485,7 @@ export function openAppliance(ctx, dev, { plug } = {}) {
  * that machine's own popup, where it can be started later or emptied (#102).
  */
 export function openAppliances(ctx) {
-  const list = () => houseAppliances(ctx.hass);
+  const list = () => houseAppliances(ctx.hass, undefined, applianceHide(ctx));
   const sheet = openSheet(ctx, { title: t("appliances"), subtitle: t("n_devices", { n: list().length }), cls: "spill-list" });
   const box = h("div", { class: "hp-sec-rows" });
   const draw = (hs) => {

@@ -110,8 +110,46 @@ const KIA_SLOTS = [
   ["tracker", "device_tracker", ["location"]],
 ];
 const KIA_12V = "car_battery_percentage";
+// smart #1/#3/#5 from DasBasti/SmartHashtag (A212, #49). Checked against its source (sensor.py, sensor_groups,
+// binary_sensor.py, number.py, en.json): the drive battery is "remaining_battery_percent", the plug a sensor
+// "is_charger_connected" (True/False), charging the enum "charging_status" (charging, dc_charging …); the 12 V
+// battery's sensors all start with "main_batter" and are never the car's charge level. The tracker has no key.
+const SMART = "smarthashtag";
+const SMART_SLOTS = [
+  ["battery", "sensor", ["remaining_battery_percent"]],
+  ["range", "sensor", ["remaining_range"]],
+  ["chargeState", "sensor", ["charging_status"]],
+  ["cable", "sensor", ["is_charger_connected"]],
+  ["chargePower", "sensor", ["charging_power"]],
+  ["chargeLeft", "sensor", ["charging_time_remaining"]],
+  ["chargeLimit", "sensor", ["charging_target_soc"]],
+  ["chargeLimit", "number", ["charging_limit"]],
+  ["mileage", "sensor", ["odometer"]],
+  ["outside", "sensor", ["exterior_temperature"]],
+  ["updated", "sensor", ["last_update"]],
+  ["trunk", "binary_sensor", ["trunk_open_status"]],
+];
+const SMART_12V = /^main_batter/;
+// Nissan from dan-r/HomeAssistant-NissanConnect (A221, #148). Checked against its source (sensor.py,
+// binary_sensor.py, device_tracker.py): entity ids follow the language, the keys don't. "range_ac_off" and
+// "range_ac_on" are the range with the air conditioning off and on, "fuel_range" a petrol car's; there is no lock
+// entity, "doors_locked" is a lock contact (on = unlocked). A petrol car may have no fuel level at all.
+const NISSAN = "nissan_connect";
+const NISSAN_SLOTS = [
+  ["battery", "sensor", ["battery_level"]],
+  ["fuel", "sensor", ["fuel_level"]],
+  ["range", "sensor", ["range_ac_off"]],
+  ["rangeAc", "sensor", ["range_ac_on"]],
+  ["frange", "sensor", ["fuel_range"]],
+  ["charging", "binary_sensor", ["charging"]],
+  ["cable", "binary_sensor", ["plugged"]],
+  ["mileage", "sensor", ["odometer"]],
+  ["outside", "sensor", ["external_temperature"]],
+  ["updated", "sensor", ["last_updated"]],
+  ["tracker", "device_tracker", ["location"]],
+];
 /** Integrations whose cars are read by translation_key, which never changes with the language. */
-const KNOWN = { [VW]: VW_SLOTS, [STELLANTIS]: STELLANTIS_SLOTS, [KIA]: KIA_SLOTS };
+const KNOWN = { [VW]: VW_SLOTS, [STELLANTIS]: STELLANTIS_SLOTS, [KIA]: KIA_SLOTS, [SMART]: SMART_SLOTS, [NISSAN]: NISSAN_SLOTS };
 
 /**
  * Minutes until the battery is full, or null (see chargeLeftMin). Volkswagen sends 65535 when it does
@@ -164,6 +202,10 @@ export function carSlots(hass, dev) {
   }
   // The 12 V battery of a Kia or Hyundai (it ends in _battery_level too) is never the car's charge level.
   if (platform === KIA && base.battery && hass.entities?.[base.battery]?.translation_key === KIA_12V) delete base.battery;
+  // Nor is a smart's (A212).
+  for (const k of Object.keys(base)) if (platform === SMART && SMART_12V.test(hass.entities?.[base[k]]?.translation_key || "")) delete base[k];
+  // A Nissan: the range with the air conditioning on when that is all it reports (A221).
+  if (platform === NISSAN && !out.range && out.rangeAc) out.range = out.rangeAc;
   for (const [k, v] of Object.entries(base)) if (!out[k]) out[k] = v;
   return out;
 }
@@ -183,7 +225,7 @@ export function cableIn(hass, id) {
 export const plugKey = (hass, s) => (cableIn(hass, s.cable) === true ? "car_plugged" : cableIn(hass, s.cable) === false ? "car_not_plugged" : "");
 
 /** Is the car charging: its charging state says so, or its "charging" contact is on. */
-export const carCharging = (hass, s) => /^charging$|^laden$/i.test(hass.states[s.chargeState]?.state || "") || hass.states[s.charging]?.state === "on";
+export const carCharging = (hass, s) => /^(dc_)?charging$|^laden$/i.test(hass.states[s.chargeState]?.state || "") || hass.states[s.charging]?.state === "on";
 
 /**
  * What stands open and what is unlocked, from the car's own contacts: a Volkswagen has no single
@@ -228,7 +270,8 @@ export function carDevices(hass) {
     seen.add(e.device_id);
     const s = carSlots(hass, e.device_id);
     // Without a tracker there is no place on the map, but it is still a car.
-    if (known ? (s.battery || s.fuel) && (s.range || s.erange || s.frange) : s.tracker && (s.battery || s.fuel)) {
+    // A known car may report no level at all (a petrol Nissan without a fuel gauge): its tracker and range will do (A221).
+    if (known ? (s.battery || s.fuel || s.tracker) && (s.range || s.erange || s.frange) : s.tracker && (s.battery || s.fuel)) {
       out.push(e.device_id);
     }
   }
@@ -247,11 +290,19 @@ export function carName(hass, dev) {
  * What the car popup's ring shows (#128, A196): the drive battery, or the tank for a car that has none
  * (a petrol or diesel car). Hybrids and electric cars keep the battery.
  */
-export const ringSlot = (s) => (!s?.battery && s?.fuel ? "fuel" : "battery");
+export const ringSlot = (s) => (!s?.battery && s?.fuel ? "fuel" : !s?.battery && !s?.fuel && (s?.range || s?.erange || s?.frange) ? "range" : "battery");
+
+/** The level on the car tile's bar (A208): the same as the text, the drive battery or else the tank; null without one. */
+export function carTilePct(hass, dev) {
+  const s = carSlots(hass, dev);
+  const slot = ringSlot(s);
+  const v = slot === "range" ? null : num(hass, s[slot]);
+  return v == null ? null : Math.max(0, Math.min(100, v));
+}
 
 export function carText(hass, dev) {
   const s = carSlots(hass, dev);
-  const b = num(hass, s[ringSlot(s)]);
+  const b = ringSlot(s) === "range" ? null : num(hass, s[ringSlot(s)]);
   const r = num(hass, s.range) ?? num(hass, s.erange) ?? num(hass, s.frange);
   const charging = carCharging(hass, s);
   return [charging ? t("car_charging") : null, b != null ? `${Math.round(b)} %` : null, r != null ? `${Math.round(r)} km` : null].filter(Boolean).join(" · ");
@@ -270,7 +321,9 @@ export function openCar(ctx, dev) {
   const bBig = h("b");
   // No drive battery but a tank: the ring shows the tank, and the tank bar on the right goes (#128).
   const onFuel = ringSlot(s) === "fuel";
-  const battDial = h("div", { class: "hp-car-dial" }, rg.svg, h("div", { class: "hp-app-center" }, h("span", { class: "hp-car-bolt" }, icon(onFuel ? "mdi:gas-station" : "mdi:lightning-bolt")), bBig, h("small", {}, t(onFuel ? "car_fuel" : "car_battery"))));
+  // Neither battery nor tank (a petrol Nissan without a fuel gauge, A221): the range big in a full ring.
+  const onRange = ringSlot(s) === "range";
+  const battDial = h("div", { class: "hp-car-dial" }, rg.svg, h("div", { class: "hp-app-center" }, h("span", { class: "hp-car-bolt" }, icon(onRange ? "mdi:map-marker-distance" : onFuel ? "mdi:gas-station" : "mdi:lightning-bolt")), bBig, h("small", {}, t(onRange ? "wb_range" : onFuel ? "car_fuel" : "car_battery"))));
   const fuelFill = h("i");
   const fuelVal = h("b");
   const fuel = h("div", { class: "hp-car-fuel" }, h("div", { class: "head" }, h("span", {}, icon("mdi:gas-station"), t("car_fuel")), fuelVal), h("div", { class: "bar" }, fuelFill));
@@ -313,9 +366,10 @@ export function openCar(ctx, dev) {
     const tr = hs.states[s.tracker];
     const where = tr ? (tr.state === "home" ? t("car_home") : tr.state === "not_home" ? t("car_away") : hs.formatEntityState?.(tr) || tr.state) : "";
     picBox.querySelector(".hp-car-where").replaceChildren(icon(tr?.state === "home" ? "mdi:home-outline" : "mdi:map-marker-outline"), h("span", {}, where));
-    const b = num(hs, onFuel ? s.fuel : s.battery);
-    rg.set(b ?? 0);
-    bBig.textContent = b != null ? `${Math.round(b)}%` : "–";
+    const b = onRange ? null : num(hs, onFuel ? s.fuel : s.battery);
+    const rangeKm = onRange ? num(hs, s.range) ?? num(hs, s.erange) ?? num(hs, s.frange) : null;
+    rg.set(onRange ? (rangeKm != null ? 100 : 0) : b ?? 0);
+    bBig.textContent = onRange ? (rangeKm != null ? `${Math.round(rangeKm)} km` : "–") : b != null ? `${Math.round(b)}%` : "–";
     const charging = carCharging(hs, s);
     hero.classList.toggle("charging", charging);
     hero.dataset.tone = b != null && b < (onFuel ? 15 : 20) ? "low" : "";

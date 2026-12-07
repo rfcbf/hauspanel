@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.36.0
+
+- **iPhone Duo**: when the status bar sits on the side, the header buttons move next to it and the page starts below it, so nothing hides under it. Popups keep clear of the notch and the home bar on every iPhone.
+- **iPhone Duo popups**: each popup has a fixed place with the side status bar. Device popups like a light, the thermostat, music, energy or a washing machine stay a window below it, laid out to fit: the light's power button next to its state, the album cover beside the title, energy with its numbers beside the flow and its buttons in the head, the washing machine in two columns. The room, the overviews, security, good night, Christmas and the weather become a full page with the title next to the status bar and their ring or picture up there too; security gets a ring with the closed doors and windows.
+- **Favourites**: the grid always has an even number of columns, so no empty column is left on the right on wider phones.
+- **Two-column popups** (*Settings → This screen*): a popup that would otherwise scroll puts its details side by side, like the room tiles, the rows of the overviews or the weather days. Automatic turns it on only with the status bar on the side, like on the iPhone Duo; it can be switched on or off for each screen.
+- **Rooms tab on phones**: a phone that shares its panel with a tablet no longer squeezes the room rows into two columns, and room pictures (*Settings → Rooms & devices → Room pictures*) show on phones too.
+- **Integrations worth adding** (*Settings → Worth a look*): the groups start folded; a tap opens one.
+- **Room cards**: presence, shades and temperature no longer run over the edge of a narrow card; the word next to the shades icon goes first, the temperature always stays.
+- **Edit button and tab bar**: follow the chosen background instead of always the plum one.
+- **Sidebar width** (*Settings → This screen → Sidebar panel*): pick how wide the Panel layout's sidebar is on this screen.
+- **Panel layout**: the handle that folds the sidebar away is fully visible on a tablet, and the sidebar no longer has to be pushed aside to reach it.
+- **After a restart of Home Assistant**: an open HausPanel comes back by itself. Home Assistant sends the page to its own overview while HausPanel is still loading; once HausPanel is there again, the page goes back to it, or reloads once if it stays empty.
+- **Car tile**: the bar shows the same level as the text, the tank for a car without a drive battery, instead of the 12 V battery.
+- **Doors in the room popup**: door contacts of a room show at the top of the room popup and the room page, next to the windows, closed or how many are open.
+- **Sensor groups**: a group of door or window sensors, like the aggregates of Magic Areas, no longer shows next to its own sensors in the security popup, and a door sensor never opens a shutter on the same device.
+- **Appliances chip** (*Settings → Home → Status chips*): machines hidden in HausPanel or Home Assistant no longer count, so a dishwasher seen through both Home Connect and WashData shows once when you hide one of them, and the chip can stay on Home all the time.
+- **Home blocks** (*Settings → Home*): put the status chips, scenes, notices and rooms on Home in your own order, or hide one of them.
+- **Meal plan card** (*edit mode → Home or a page*): with Home Assistant's Mealie integration, a card shows the meals of the coming week, day by day.
+- **Screensaver at night** (*Settings → This screen → Screensaver*): Darker at night can follow sunset, a time or a switch in Home Assistant, like the night view, and can show plain black instead of the clock.
+- **smart cars** (smarthashtag): the car and wallbox popups find them, with charge level, charge target, charging, plug and range.
+- **Nissan cars** (NissanConnect): the car popup finds them in any language, with location, range, mileage, lock and last update, and battery and charging for electric ones. A petrol car without a fuel gauge shows its range in the ring.
+- **Thermostats without a target temperature**: the thermostat popup no longer offers plus and minus when the entity can't take a target, like the leaving water of a Daikin Altherma with Onecta 6, and shows the device's temperature offset with plus and minus instead.
+- **Robot vacuum popup**: pick rooms right in the popup and clean just those, for robots whose segments are mapped to areas in Home Assistant.
+- **Pool card** (*Settings → Rooms & devices*): pick the sensors, pump, heater and light of a pool by hand, ORP sensors are found too, and a pool heater shows as a thermostat that opens the thermostat popup.
+- **Doors, gates and locks** (*Settings → Security*): the list folds in like the other long lists, with a summary at the top.
+- **Christmas popup**: each light shows its room below its name instead of on or off, and a light without an icon of its own gets the string lights icon instead of one guessed from its name, like a window.
+- **Samsung appliances** (LocalThings): washing machines, dryers and dishwashers show up with state, program, time left, finish time, progress and door.
+- **Better Thermostat**: the valves behind a Better Thermostat no longer show up and count as thermostats of their own, so the Climate chip counts each room once.
+- **Climate card** (*Home*): shows how many thermostats heat and in which rooms, like the Climate chip, instead of a single thermostat.
+
 ## 1.35.1
 
 - **Ask before switching**: also asks in the device popup and in the room popup, not only on the tile's icon.

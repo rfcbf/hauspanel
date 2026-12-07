@@ -93,6 +93,86 @@ export function watchSepRows(grid) {
   new ResizeObserver(() => applySepRows(grid)).observe(grid);
 }
 
+/**
+ * Which side the status bar sits on when it runs down the side of the screen (iPhone Duo, A198): only upright
+ * (h > w) and with more than RAIL_MIN px of side inset. Normal iPhones report 0 at the sides upright, and in
+ * landscape the notch is handled by the landscape rules, so both give null.
+ */
+const RAIL_MIN = 8;
+export function railSide({ l = 0, r = 0 } = {}, w = 0, h = 0) {
+  if (!(h > w)) return null;
+  if (r > RAIL_MIN && r >= l) return "right";
+  if (l > RAIL_MIN) return "left";
+  return null;
+}
+
+/**
+ * How a popup sits on an iPhone Duo with the side status bar (A201). Each kind of popup has its place, so the
+ * same popup always looks the same: 0, a window below the status bar (the default, a device popup like a light
+ * or the washing machine); 1, a page whose title sits next to the status bar (popups that asked for it); 2, the
+ * same page with its picture (a ring, a dial) next to the status bar too, once the popup has one. Without the
+ * side status bar every popup is the usual window.
+ */
+export function duoMode({ rail = null, page = false, hasHero = false } = {}) {
+  if (!rail || !page) return 0;
+  return hasHero ? 2 : 1;
+}
+
+/**
+ * A page on the Duo comes from the bottom like every popup. If it fits below the status bar it stays below it
+ * (like a window) and its head takes the full width; otherwise it reaches up next to the status bar and keeps
+ * clear of it. need: the popup's height with all its content, avail: the room below the status bar. Decided
+ * while it loads, then kept after the first tap, so nothing moves sideways when a list opens.
+ */
+export function duoClear({ page = false, need = 0, avail = 0, touched = false, was = false } = {}) {
+  if (!page) return false;
+  if (touched) return !!was;
+  return need > 0 && need <= avail + 1;
+}
+
+/**
+ * Two-column popups (A200), the step after duoMode: a popup that still scrolls puts its details side by side.
+ * The screen setting popupCols is "auto" (only with the side status bar, the iPhone Duo), "on" or "off".
+ * Below COLS_MIN px of content width two columns get too narrow for the buttons in them, so a small iPhone
+ * stays single-column even when it is switched on.
+ */
+export const COLS_MIN = 360;
+export function colsOn(setting = "auto", rail = null) {
+  if (setting === "on") return true;
+  if (setting === "off") return false;
+  return !!rail;
+}
+export function colsStep({ on = false, width = 0, overflows = false, always = false, touched = false } = {}) {
+  // always: a popup that wants its two columns from the start (the room tiles). Otherwise only when it would
+  // scroll, and never after a tap in it: a list that opens must not rearrange the whole popup.
+  return !!on && width >= COLS_MIN && (!!always || (!touched && !!overflows));
+}
+
+/** Favourites grid columns (A198): as many 68 px columns as fit, but always an even number, at least 2. */
+export const FAV_MIN = 68;
+export function favCols(width, gap = 12, min = FAV_MIN) {
+  let n = Math.floor((width + gap) / (min + gap));
+  if (n % 2) n -= 1;
+  return Math.max(2, n);
+}
+
+/** Sets an even column count on a favourites grid, unless fitting or a fixed count has set one. */
+export function applyFavCols(grid) {
+  if (!grid?.classList.contains("hp-favgrid") || !grid.isConnected) return;
+  if (grid.classList.contains("hp-fit") || grid.dataset.fixedCols) return;
+  const W = grid.clientWidth;
+  if (!W) return;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 12;
+  const tpl = `repeat(${favCols(W, gap)}, minmax(0, 1fr))`;
+  if (grid.style.gridTemplateColumns !== tpl) grid.style.gridTemplateColumns = tpl;
+}
+
+/** Keeps a favourites grid at an even column count while it lives. */
+export function watchFavCols(grid) {
+  if (typeof ResizeObserver === "undefined" || !grid?.classList.contains("hp-favgrid")) return;
+  new ResizeObserver(() => applyFavCols(grid)).observe(grid);
+}
+
 /** Height left for el inside the scroller, after what sits above and below it. */
 function spaceFor(scroller, el) {
   const sTop = scroller.getBoundingClientRect().top - scroller.scrollTop;
@@ -234,12 +314,14 @@ export const HEIGHTS = { normal: 1, low: 0.92, lower: 0.85 };
  * (only the height is worked out); otherwise the count that gives the most balanced cards. `scroll`: even the
  * lowest cards do not fit, so the page scrolls a little.
  */
-export function planTiles(items, W, H, { gap = 12, cols = 0, sepH = 0, minW = MIN_W, minH = MIN_H, comfy = false } = {}) {
+export function planTiles(items, W, H, { gap = 12, cols = 0, sepH = 0, minW = MIN_W, minH = MIN_H, comfy = false, even = false } = {}) {
   if (!items.length || W <= 0 || H < MIN_H) return null;
   const cFrom = cols || Math.max(1, Math.floor((W + gap) / (MAX_W + gap)));
   const cTo = cols || Math.max(cFrom, Math.floor((W + gap) / (minW + gap)));
   let best = null;
   for (let c = cFrom; c <= cTo; c++) {
+    // Favourites take 2 or 4 columns each: an odd count leaves one empty (A198).
+    if (even && !cols && c % 2 && cTo > 1) continue;
     const w = (W - gap * (c - 1)) / c;
     const { rows, seps } = placeRows(items, c);
     // Separator rows are only as high as a heading (sepH, measured), the rest share what is left.
@@ -250,13 +332,14 @@ export function planTiles(items, W, H, { gap = 12, cols = 0, sepH = 0, minW = MI
     if (!best || score > best.score) best = { c, w, h, score };
   }
   // Too much for one screen: as small as sensible, then it scrolls a little.
-  // Fork da casa (comfy): quando não cabe com cartões de bom tamanho, eles ficam confortáveis e a página rola,
-  // em vez de virarem quadradinhos com o texto cortado (Echo Show com as câmeras no Início).
-  if (!best && comfy) {
-    const w = (W - gap * (cTo - 1)) / cTo;
-    return { c: cTo, w, h: Math.max(minH, Math.min(MAX_H, w * 0.82)), scroll: true };
+  if (!best) {
+    const c = even && !cols && cTo % 2 && cTo > 1 ? cTo - 1 : cTo;
+    const w = (W - gap * (c - 1)) / c;
+    // Fork da casa (comfy): quando não cabe com cartões de bom tamanho, eles ficam confortáveis e a página rola,
+    // em vez de virarem quadradinhos com o texto cortado (Echo Show com as câmeras no Início).
+    if (comfy) return { c, w, h: Math.max(minH, Math.min(MAX_H, w * 0.82)), scroll: true };
+    return { c, w, h: MIN_H, scroll: true };
   }
-  if (!best) return { c: cTo, w: (W - gap * (cTo - 1)) / cTo, h: MIN_H, scroll: true };
   return { c: best.c, w: best.w, h: best.h, scroll: false };
 }
 
@@ -297,6 +380,8 @@ export function fitToScreen(main, { editing = false, size = "auto", height = "no
   if (!grid) return;
   for (const p of ["grid-template-columns", "--hp-tile-h", "--hp-tile-min"]) grid.style.removeProperty(p);
   grid.classList.remove("hp-fit", "tight", "tighter", "roomy");
+  delete grid.dataset.fixedCols;
+  applyFavCols(grid);
   if (window.innerWidth < NARROW) return; // phones keep scrolling (the sidebar layout is narrower, but still a tablet)
 
   const auto = !SCALE[size];
@@ -316,7 +401,7 @@ export function fitToScreen(main, { editing = false, size = "auto", height = "no
   }
   // A fixed number of columns, also while editing and with a fixed size (then the height stays as chosen).
   const n = fixedCols(grid.closest(".hp-room-view") ? colsRoom : cols);
-  if (n) grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+  if (n) { grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`; grid.dataset.fixedCols = String(n); }
   applySepRows(grid);
   // A fixed size is kept as chosen, even if that means scrolling; only "fill screen" fits everything.
   if (editing || !auto) return;
@@ -327,7 +412,7 @@ export function fitToScreen(main, { editing = false, size = "auto", height = "no
   const items = gridItems(grid);
   const sep = grid.querySelector(":scope > .hp-sep");
   // Fork da casa: "Preencher a tela" não encolhe os cartões abaixo de 150×112 px; se não couber, a página rola.
-  const best = planTiles(items, W, H, { gap, cols: n, sepH: sep ? sep.getBoundingClientRect().height : 0, minW: 150, minH: 112, comfy: true });
+  const best = planTiles(items, W, H, { gap, cols: n, sepH: sep ? sep.getBoundingClientRect().height : 0, minW: 150, minH: 112, comfy: true, even: grid.classList.contains("hp-favgrid") });
   if (!best) return;
 
   grid.style.gridTemplateColumns = `repeat(${best.c}, minmax(0, 1fr))`;

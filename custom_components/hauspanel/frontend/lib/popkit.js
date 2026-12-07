@@ -9,6 +9,41 @@ export const svgEl = (tag, attrs = {}) => {
   return el;
 };
 
+/**
+ * A 270° dial, opening at the bottom, as the thermostat draws it (and the light's brightness ring on an
+ * iPhone Duo, A199). Angles in degrees, clockwise from 3 o'clock; the dial starts at 135° (bottom left).
+ * Points on a 220 × 220 canvas around (110, 110) unless told otherwise.
+ */
+export const DIAL_START = 135;
+export const DIAL_SWEEP = 270;
+export function dialPt(deg, r, c = 110) {
+  const a = (deg * Math.PI) / 180;
+  return [c + r * Math.cos(a), c + r * Math.sin(a)];
+}
+export function dialArc(from, to, r, c = 110) {
+  const [x1, y1] = dialPt(from, r, c);
+  const [x2, y2] = dialPt(to, r, c);
+  return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+}
+/** Where a value sits on the dial (clamped to min … max). */
+export function dialDeg(v, min, max) {
+  return DIAL_START + ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * DIAL_SWEEP;
+}
+/** The value under a pointer at angle deg (0 … 360). In the gap at the bottom it snaps to the nearer end. */
+export function dialValue(deg, min, max) {
+  let rel = deg - DIAL_START;
+  if (rel < 0) rel += 360;
+  if (rel > DIAL_SWEEP) rel = rel > DIAL_SWEEP + (360 - DIAL_SWEEP) / 2 ? 0 : DIAL_SWEEP;
+  return min + (rel / DIAL_SWEEP) * (max - min);
+}
+/** The angle of a pointer event around the middle of an element, 0 … 360. */
+export function pointerDeg(e, el) {
+  const r = el.getBoundingClientRect();
+  let deg = (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
+  if (deg < 0) deg += 360;
+  return deg;
+}
+
 export const num = (hass, id) => {
   if (!id) return null;
   const v = Number(hass.states[id]?.state);

@@ -131,7 +131,11 @@ export function openSecurityOverview(ctx, openClassic) {
   const blocking = new Set();
   // The head button arranges the popup (the classic list is still in Settings → Look).
   const editB = h("button", { class: "hp-round ghost", "aria-label": t("rp_customise"), title: t("rp_customise") }, icon("mdi:pencil-outline"));
-  const sheet = openSheet(ctx, { title: t("security"), subtitle: "", cls: "appliance ov-sec", actions: editB });
+  const sheet = openSheet(ctx, { title: t("security"), subtitle: "", cls: "appliance ov-sec", actions: editB, duo: { page: true, hero: ".hp-sec-ring" } });
+  // iPhone Duo (A201): a ring with how many doors, gates and locks are closed, next to the status bar only.
+  const secRing = ring("hp-app-ring hp-ov-ring");
+  const secFrac = h("b");
+  const secDial = h("div", { class: "hp-pr-dial hp-sec-ring duo-only" }, secRing.svg, h("div", { class: "hp-app-center hp-ov-mid" }, secFrac, h("small", {}, t("ov_closed_short"))));
   editB.addEventListener("click", () => openSecurityEdit(ctx, watchAll, () => { sheet.close(); setTimeout(() => openSecurityOverview(ctx, openClassic), 250); }));
 
   // ---- the alarm panel
@@ -193,7 +197,7 @@ export function openSecurityOverview(ctx, openClassic) {
     leave: [foot],
   };
   // "All closed" always on top; the rest in the saved order, without what was switched off.
-  sheet.body.append(banner, ...lay.order.filter((k) => lay.on.has(k)).flatMap((k) => parts[k] || []));
+  sheet.body.append(secDial, banner, ...lay.order.filter((k) => lay.on.has(k)).flatMap((k) => parts[k] || []));
   if (!lay.on.has("leave") && lockB) sheet.body.append(h("div", { class: "hp-sheet-actions hp-app-foot" }, lockB));
   // One line, room first: "Kitchen Window", so two windows both called "Window" can be told apart.
   const nameOf = (hs, id) => secLine(hs, ctx.model, id);
@@ -260,6 +264,12 @@ export function openSecurityOverview(ctx, openClassic) {
       return el;
     }));
     closedHead.hidden = !closed.length;
+    secRing.set(watch.length ? (closed.length / watch.length) * 100 : 100);
+    secFrac.textContent = `${closed.length}/${watch.length}`;
+    const tiltOnly = bad > 0 && !smokeOn.length && open.every((id) => windowState(hs, id) === "tilted");
+    secDial.classList.toggle("ok", !bad);
+    secDial.classList.toggle("bad", bad > 0 && !tiltOnly);
+    secDial.classList.toggle("tilt", tiltOnly);
     if (smokeRow) {
       const alarm = s.smoke.filter((id) => hs.states[id]?.state === "on");
       smokeRow.name.textContent = hazardInfo(hs, s.smoke).label;
@@ -428,7 +438,7 @@ function openAllowSheet(ctx, id, onSave) {
 
 /** Smoke alarms: each with its room, state and battery. */
 function openSmoke(ctx, ids) {
-  const sheet = openSheet(ctx, { title: hazardInfo(ctx.hass, ids).label, subtitle: "", cls: "appliance ov-smoke" });
+  const sheet = openSheet(ctx, { title: hazardInfo(ctx.hass, ids).label, subtitle: "", cls: "appliance ov-smoke", duo: { page: true, hero: ".hp-ov-hero > .hp-pr-dial" } });
   const list = h("div", { class: "hp-ov-list-rows" });
   const batteryOf = (hs, id) => {
     const dev = hs.entities?.[id]?.device_id;
@@ -471,7 +481,7 @@ function openSmoke(ctx, ids) {
 // ---------------------------------------------------------------- light
 
 export function openLightOverview(ctx, lights, openClassic, byRoom) {
-  const sheet = openSheet(ctx, { title: t("cat_light"), subtitle: "", cls: "appliance ov-light", actions: listButton(() => { sheet.close(); openClassic(); }) });
+  const sheet = openSheet(ctx, { title: t("cat_light"), subtitle: "", cls: "appliance ov-light", duo: { page: true, hero: ".hp-ov-hero > .hp-pr-dial" }, actions: listButton(() => { sheet.close(); openClassic(); }) });
   const all = lights();
   const pct = (st) => (isOn(st) ? (st.attributes.brightness != null ? Math.round((st.attributes.brightness / 255) * 100) : 100) : 0);
   // Room by room as Home counts them (byRoom), else by each light's own room.
@@ -580,7 +590,7 @@ export const roomClimateTap = (cl) => (cl.length > 1 ? "list" : cl.length === 1 
 
 export function openClimateOverview(ctx, climates, openClassic) {
   const hass = ctx.hass;
-  const sheet = openSheet(ctx, { title: t("climate"), subtitle: "", cls: "appliance ov-clim", actions: listButton(() => { sheet.close(); openClassic(); }) });
+  const sheet = openSheet(ctx, { title: t("climate"), subtitle: "", cls: "appliance ov-clim", duo: { page: true, hero: ".hp-ov-hero > .hp-pr-dial" }, actions: listButton(() => { sheet.close(); openClassic(); }) });
   const climOf = (a) => climates.filter((id) => ctx.model.areaOf[id] === a.id);
   // Rooms hidden in the room list stay out (#88), like everywhere else rooms are shown.
   const areas = shownAreas(ctx.model, ctx.settings?.s);
@@ -680,7 +690,7 @@ export function openShadesOverview(ctx, { title, ids: all }, openClassic) {
   const hass = ctx.hass;
   // Only shades that report a state (a pool cover without one is no window).
   const ids = all.filter((id) => hass.states[id] && !["unknown", "unavailable"].includes(hass.states[id].state));
-  const sheet = openSheet(ctx, { title: t("shades"), subtitle: title, cls: "appliance ov-shades", actions: listButton(() => { sheet.close(); openClassic(); }) });
+  const sheet = openSheet(ctx, { title: t("shades"), subtitle: title, cls: "appliance ov-shades", duo: { page: true, hero: ".hp-ov-hero > .hp-pr-dial" }, actions: listButton(() => { sheet.close(); openClassic(); }) });
   const subEl = sheet.el.querySelector(".hp-sheet-sub") || h("div", { class: "hp-sheet-sub" });
   if (!subEl.isConnected) sheet.el.querySelector(".hp-sheet-titles").append(subEl);
 

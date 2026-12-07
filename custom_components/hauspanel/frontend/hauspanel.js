@@ -4,7 +4,7 @@ import { isLight, litVars, LIGHT_BACKGROUNDS, backgroundOf } from "./lib/look.js
 import { weatherLayer, fxKind, fxOn } from "./lib/weatherfx.js";
 import { isLinkKey, linkOf, linkList, openLink } from "./lib/links.js";
 import { h, icon, formatTime, formatDate, fireHass, debounce, formatNumber, memoBox, typingIn, movedPath } from "./lib/util.js";
-import { setHueGroups, buildModel, registrySignature, isOn, roomHasContent, visiblePersons, countedLights, securityLabelHidden } from "./lib/model.js";
+import { setHueGroups, buildModel, registrySignature, isOn, roomHasContent, visiblePersons, countedLights, securityLabelHidden, dedupeSensorGroups } from "./lib/model.js";
 import { Settings } from "./lib/store.js";
 import { renderHome, renderRooms, renderPage, specialTiles, byHomeOrder } from "./lib/layouts.js";
 import { SIDE_DEFAULTS, sideShownOn, sideFolded } from "./lib/sidepanel.js";
@@ -34,7 +34,7 @@ import { openRoomPopup } from "./lib/roompop.js";
 import { openBaby, isBabyCam } from "./lib/baby.js";
 import { loadPlugLinks } from "./lib/usage.js";
 import { securityView, cameraEditor, openSecuritySheet, setSecAllowSource, openSecurity } from "./lib/securityview.js";
-import { colsFor, fitToScreen } from "./lib/fit.js";
+import { colsFor, fitToScreen, railSide } from "./lib/fit.js";
 import { loadEnergyPrefs, hasEnergy, energyView, withEnergyPicks } from "./lib/energy.js";
 import { startUpdateCheck, codeVersion } from "./lib/update.js";
 import { screensaver } from "./lib/screensaver.js";
@@ -51,6 +51,7 @@ import { loadPrefs } from "./lib/userprefs.js";
 import { STYLES, loadFont } from "./lib/styles.js";
 import { ruledHass, ruleOff, adminRules } from "./lib/rules.js";
 import { keepAwake, keepAwakeWanted, keepAwakeSignal } from "./lib/keepawake.js";
+import { watchRestart, LIVE } from "./lib/restart.js";
 
 const BUILT_IN_TABS = {
   home: { icon: "mdi:home-outline", label: "tab_home" },
@@ -137,6 +138,7 @@ class HausPanelElement extends HTMLElement {
     // Which settings are this panel's own. The MobilePanel moved to /mobilepanel but keeps its old
     // name inside, so the config says which one it is (#113).
     this._panelId = p?.config?.panel || p?.url_path || "hauspanel";
+    this._urlPath = p?.url_path || null;
     // Opened under the old address: forward to the new one, keeping the rest of the path and the query.
     const movedTo = p?.config?.moved_to;
     if (movedTo && p?.url_path) {
@@ -208,6 +210,10 @@ class HausPanelElement extends HTMLElement {
     this._rootEl = h("div", { class: "hp-root" }, this._bgBase, this._bgGlow, this._wfx, this._header, this._main, this._dock, this._fab, this.layer);
     this._rootEl.append(h("div", { class: "hp-loading" }, icon("mdi:view-dashboard-variant"), t("loading")));
     this.shadowRoot.append(style, this._rootEl);
+    // Safe-area insets, measured through the --hp-sa-* variables (A198), so the side status bar of an iPhone Duo is known.
+    this._saProbe = h("div", { class: "hp-sa-probe", "aria-hidden": "true" });
+    this.shadowRoot.append(this._saProbe);
+    this._rail();
     bindEdgeSwipe(this._main, () => this.isPhone && !!this.phoneRoom && !this.editing, () => this.back());
     bindPageSwipe(this._main, () => this.layout === "security" && !this.editing && !this.sheets.size, (d) => this.goSecurityPage(this.secPage + d));
 
@@ -224,6 +230,8 @@ class HausPanelElement extends HTMLElement {
     this.timers = new TimerClient(this, () => this._timersChanged());
     this.timers.start();
     this._ready = true;
+    // After a restart of Home Assistant, bring this dashboard back once it is registered again (A166).
+    watchRestart(this._hass.connection, this._urlPath);
     this._applyDevice(true);
     this.rerender();
     this.agenda.refresh();
@@ -252,6 +260,7 @@ class HausPanelElement extends HTMLElement {
       this.rerender();
     }, 150);
     window.addEventListener("resize", this._resize);
+    window.addEventListener("resize", () => this._rail());
     // Leaving the field: catch up on the redraw that was skipped, once the keyboard is gone.
     this.shadowRoot.addEventListener("focusout", () => {
       if (!this._redrawPending) return;
@@ -270,6 +279,7 @@ class HausPanelElement extends HTMLElement {
         const r = this._main.getBoundingClientRect();
         const now = `${Math.round(r.width)}x${Math.round(r.height)}`;
         if (now === size) return;
+        this._rail();
         const first = !size;
         size = now;
         if (!first) this._fit();
@@ -277,12 +287,30 @@ class HausPanelElement extends HTMLElement {
     }
   }
 
+  /**
+   * Reads the safe-area insets and marks the panel when the status bar runs down a side (iPhone Duo, A198):
+   * class rail-right or rail-left on the host, which the stylesheet uses. Without it nothing changes.
+   */
+  _rail() {
+    if (!this._saProbe) return null;
+    const cs = getComputedStyle(this._saProbe);
+    const px = (v) => Math.round(parseFloat(v) || 0);
+    this.insets = { t: px(cs.paddingTop), r: px(cs.paddingRight), b: px(cs.paddingBottom), l: px(cs.paddingLeft) };
+    const side = railSide(this.insets, window.innerWidth, window.innerHeight);
+    this.classList.toggle("rail-right", side === "right");
+    this.classList.toggle("rail-left", side === "left");
+    this.railSide = side;
+    return side;
+  }
+
   connectedCallback() {
+    LIVE.add(this);
     if (this._ready && !this._clockTimer) this._clockTimer = setInterval(() => this._second(), 1000);
     if (this._ready && !this._awake && keepAwakeWanted()) this._awake = keepAwake(document, navigator, { hass: () => this._rawHass, signal: keepAwakeSignal() });
   }
 
   disconnectedCallback() {
+    LIVE.delete(this);
     clearInterval(this._clockTimer);
     this._clockTimer = null;
     this._awake?.stop();
@@ -721,7 +749,9 @@ class HausPanelElement extends HTMLElement {
     const m = this.model;
     // A label hidden "only from security" (or everywhere) keeps it out here too (#79).
     const byLabel = securityLabelHidden(this._hass, this.settings.s.hide);
-    return m.security.filter((id) => !byLabel(id) && !(this.settings.cont(`security:${m.areaOf[id] || "_other"}`).hidden || []).includes(id));
+    const list = m.security.filter((id) => !byLabel(id) && !(this.settings.cont(`security:${m.areaOf[id] || "_other"}`).hidden || []).includes(id));
+    // A group of door or window sensors stands for its contacts only while they are not there themselves (A214).
+    return dedupeSensorGroups(this._hass, list);
   }
 
   _securitySummary() {
@@ -827,6 +857,11 @@ class HausPanelElement extends HTMLElement {
     r.setProperty("--hp-veil", bg.veil || BACKGROUNDS.plum.veil);
     r.setProperty("--hp-veil-soft", bg.veilSoft || BACKGROUNDS.plum.veilSoft);
     r.setProperty("--hp-sheet", bg.sheet || BACKGROUNDS.plum.sheet);
+    // The tab bars and the edit button follow the background too (A204); light mode keeps its own look.
+    r.setProperty("--hp-bar", bg.bar || BACKGROUNDS.plum.bar);
+    r.setProperty("--hp-bar-solid", bg.barSolid || BACKGROUNDS.plum.barSolid);
+    r.setProperty("--hp-bar-shadow", bg.barShadow || BACKGROUNDS.plum.barShadow);
+    r.setProperty("--hp-bar-dock", bg.dock || BACKGROUNDS.slate.dock);
     this._rootEl.dataset.frame = look.frame === false ? "0" : "1";
     this._rootEl.dataset.glass = look.glass === false ? "0" : "1";
   }

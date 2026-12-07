@@ -7,21 +7,15 @@ import { openMoreInfo } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
 import { ruleOff } from "./rules.js";
+import { stepRow } from "./wallbox.js";
 import { windowsOf, windowState, windowAjar } from "./windows.js";
-import { svgEl, stat, hint, historyChart, moreButton, fmt } from "./popkit.js";
+import { svgEl, stat, hint, historyChart, moreButton, fmt, DIAL_START, DIAL_SWEEP, dialPt, dialArc, dialDeg, dialValue, pointerDeg } from "./popkit.js";
 
-const START = 135; // degrees, dial runs 270° clockwise
-const SWEEP = 270;
+const START = DIAL_START; // degrees, dial runs 270° clockwise
+const SWEEP = DIAL_SWEEP;
 const R = 92;
-const pt = (deg, r = R) => {
-  const a = (deg * Math.PI) / 180;
-  return [110 + r * Math.cos(a), 110 + r * Math.sin(a)];
-};
-const arc = (from, to, r = R) => {
-  const [x1, y1] = pt(from, r);
-  const [x2, y2] = pt(to, r);
-  return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
-};
+const pt = (deg, r = R) => dialPt(deg, r);
+const arc = (from, to, r = R) => dialArc(from, to, r);
 
 const MODE_IC = { off: "mdi:power", heat: "mdi:fire", cool: "mdi:snowflake", auto: "mdi:calendar-sync", heat_cool: "mdi:sun-snowflake-variant", dry: "mdi:water-percent", fan_only: "mdi:fan" };
 
@@ -58,6 +52,25 @@ export function climateHumidity(hass, area, climateId) {
   return Number.isFinite(own) ? { value: own, id: null, from: "climate" } : { value: null, id: null, from: null };
 }
 
+/**
+ * Can this thermostat take a target temperature (A213, #146)? Only with TARGET_TEMPERATURE in its features and a
+ * target to show. The leaving water of a Daikin Altherma with Onecta 6 can't: its offset is a number of its own.
+ */
+export const canSetTarget = (st) => !!(((st?.attributes?.supported_features || 0) & 1) && st?.attributes?.temperature != null);
+
+/** A temperature offset on the thermostat's own device (A213): a number in °C, K or °F whose key or id ends in offset. */
+export function offsetOf(hass, entityId) {
+  const dev = hass?.entities?.[entityId]?.device_id;
+  if (!dev) return null;
+  for (const e of Object.values(hass.entities || {})) {
+    if (e.device_id !== dev || !e.entity_id?.startsWith("number.") || e.disabled_by) continue;
+    const st = hass.states?.[e.entity_id];
+    if (!st || !["°C", "K", "°F"].includes(st.attributes?.unit_of_measurement)) continue;
+    if (/offset$/i.test(e.translation_key || "") || /offset$/i.test(e.entity_id)) return e.entity_id;
+  }
+  return null;
+}
+
 export function openThermostat(ctx, entityId) {
   const hass = ctx.hass;
   const st0 = hass.states[entityId];
@@ -68,7 +81,7 @@ export function openThermostat(ctx, entityId) {
   const step = a0.target_temp_step || (a0.temperature_unit === "°F" ? 1 : 0.5);
   const areaId = ctx.model.areaOf[entityId];
   const areaName = ctx.model.areaById.get(areaId)?.name;
-  const toDeg = (v) => START + ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * SWEEP;
+  const toDeg = (v) => dialDeg(v, min, max);
 
   // Dial
   const svg = svgEl("svg", { viewBox: "0 0 220 220", class: "hp-th-svg" });
@@ -96,6 +109,10 @@ export function openThermostat(ctx, entityId) {
   const plus = h("button", { class: "hp-round hp-th-step", "aria-label": "+" }, icon("mdi:plus"));
   const dial = h("div", { class: "hp-th-dial" }, svg, center);
   const hero = h("div", { class: "hp-th-hero" }, minus, dial, plus);
+  // Without a target (A213): no knob, no plus and minus, nothing sent; the dial shows the temperature now.
+  const fixed = () => !canSetTarget(ctx.hass.states[entityId]);
+  const offsetId = offsetOf(hass, entityId);
+  const offset = offsetId ? stepRow(ctx, offsetId, t("th_offset"), "°") : null;
 
   // Modes and presets
   const modes = h("div", { class: "hp-modes hp-pk-chips hp-th-modes" });
@@ -143,7 +160,7 @@ export function openThermostat(ctx, entityId) {
     hero.classList.add("hp-ruled");
     modes.classList.add("hp-ruled");
   }
-  sheet.body.append(hero, modes, ...(ruled ? [h("p", { class: "hp-muted small hp-ruled-note" }, icon("mdi:lock-outline"), " ", t("rules_by_admin"))] : []),
+  sheet.body.append(hero, ...(offset ? [offset.label, offset.row] : []), modes, ...(ruled ? [h("p", { class: "hp-muted small hp-ruled-note" }, icon("mdi:lock-outline"), " ", t("rules_by_admin"))] : []),
     stats, hints, chart, h("div", { class: "hp-sheet-actions hp-app-foot" }, ...(ruled ? [] : [moreButton(ctx, sheet, entityId, openMoreInfo)])));
 
   // Setting the target: drag on the dial or +/−; sent once the finger rests.
@@ -159,6 +176,7 @@ export function openThermostat(ctx, entityId) {
     big.textContent = `${fmt(ctx.hass, v, step < 1 ? 1 : 0)}°`;
   };
   const setTarget = (v) => {
+    if (fixed()) return;
     v = Math.round(Math.min(max, Math.max(min, v)) / step) * step;
     target = v;
     holdUntil = Date.now() + 4000;
@@ -169,18 +187,10 @@ export function openThermostat(ctx, entityId) {
   const cur = () => target ?? ctx.hass.states[entityId]?.attributes.temperature ?? min;
   minus.addEventListener("click", () => setTarget(cur() - step));
   plus.addEventListener("click", () => setTarget(cur() + step));
-  const fromPointer = (e) => {
-    const r = svg.getBoundingClientRect();
-    let deg = (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
-    if (deg < 0) deg += 360;
-    let rel = deg - START;
-    if (rel < 0) rel += 360;
-    if (rel > SWEEP) rel = rel > SWEEP + (360 - SWEEP) / 2 ? 0 : SWEEP;
-    setTarget(min + (rel / SWEEP) * (max - min));
-  };
+  const fromPointer = (e) => setTarget(dialValue(pointerDeg(e, svg), min, max));
   let dragging = false;
   svg.addEventListener("pointerdown", (e) => {
-    if (ctx.hass.states[entityId]?.state === "off") return;
+    if (ctx.hass.states[entityId]?.state === "off" || fixed()) return;
     dragging = true;
     svg.setPointerCapture(e.pointerId);
     fromPointer(e);
@@ -195,17 +205,24 @@ export function openThermostat(ctx, entityId) {
     const a = st.attributes;
     const off = st.state === "off";
     hero.classList.toggle("off", off);
+    dial.classList.toggle("off", off);
     const act = a.hvac_action;
     hero.dataset.action = act === "heating" || act === "preheating" ? "heat" : act === "cooling" ? "cool" : "";
     action.textContent = off ? t("off") : act === "heating" || act === "preheating" ? t("heating_now") : act === "cooling" ? t("cooling_now") : act === "idle" ? t("th_idle") : "";
     if (Date.now() > holdUntil) target = null;
-    const tv = target ?? a.temperature ?? a.target_temp_low;
+    const noTarget = fixed();
+    for (const el of [minus, plus]) el.hidden = noTarget;
+    knob.style.display = noTarget ? "none" : "";
+    hero.classList.toggle("no-target", noTarget);
+    const tv = noTarget ? null : target ?? a.temperature ?? a.target_temp_low;
     if (tv != null) show(tv);
+    else if (noTarget && a.current_temperature != null) { show(a.current_temperature); big.textContent = `${fmt(hs, a.current_temperature, 1)}°`; }
     else big.textContent = "–";
+    offset?.paint(hs);
     if (off) big.textContent = t("off");
     const now = a.current_temperature;
     const okNow = now != null && now > -30 && now < 60;
-    sub.textContent = okNow ? t("th_now_is", { v: fmt(hs, now, 1) }) : "";
+    sub.textContent = okNow && !noTarget ? t("th_now_is", { v: fmt(hs, now, 1) }) : "";
     if (okNow) {
       const [x, y] = pt(toDeg(now));
       curDot.setAttribute("cx", x);

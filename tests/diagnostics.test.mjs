@@ -26,3 +26,12 @@ test("the lines say when Home Assistant still runs the old version", () => {
   assert.match(stale, /layout grid, tile size m, lite/);
   assert.equal(diagnosticsText({ ...base, versions: {} }).split("\n")[0], "HausPanel: on this screen 1.6.7");
 });
+
+test("A198: the bug report shows the safe-area insets and the side status bar", () => {
+  const base = { screen: "1.36.0", ha: "2026.12.1", panel: "HausPanel", layout: "phone", tileSize: "", lite: false, personal: false,
+    language: "de (panel: de)", device: "iPhone, Home Assistant app", size: "466×678 @3x", rooms: 9, unassigned: 3, versions: {} };
+  const duo = diagnosticsText({ ...base, insets: { t: 20, r: 84, b: 0, l: 0 }, rail: "right" });
+  assert.match(duo, /^Safe area: top 20, right 84, bottom 0, left 0 px, side status bar: right$/m);
+  assert.match(diagnosticsText({ ...base, insets: { t: 59, r: 0, b: 34, l: 0 }, rail: null }), /side status bar: none$/m);
+  assert.doesNotMatch(diagnosticsText(base), /Safe area/, "without the numbers no line");
+});

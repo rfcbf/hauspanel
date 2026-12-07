@@ -1,7 +1,8 @@
 // Settings sheet: changes show live on the dashboard behind it.
 import { h, icon, toggleSwitch, domainOf, entityName } from "./util.js";
 import { openSheet, confirmDialog, addDialog } from "./dialogs.js";
-import { LAYOUTS, CAT_DEFAULTS, ONNOW_MAX } from "./layouts.js";
+import { LAYOUTS, CAT_DEFAULTS, ONNOW_MAX, HOME_BLOCKS } from "./layouts.js";
+import { poolDevices, poolSlots, POOL_PICKS } from "./pool.js";
 import { SIDE_DEFAULTS, AGENDA_MAX, AGENDA_DAYS, sideCameras, camSetup } from "./sidepanel.js";
 import { CAMS_PER_PAGE } from "./securitypanel.js";
 import { candidateEntities, hideMatcher, labelsOf } from "./model.js";
@@ -55,17 +56,20 @@ export const ACCENTS = {
 /**
  * The eight backgrounds. Besides the gradient each one carries the veil behind a popup, the thinner
  * veil behind the settings and the popup's own colour: those used to be fixed plum tones, which left
- * a brown haze over a slate or ocean house (#103).
+ * a brown haze over a slate or ocean house (#103). The tab bars and the edit button follow it too (A204).
  */
+/** Sidebar widths to pick per screen (A207); 0 = automatic. */
+export const SIDE_WIDTHS = [0, 250, 300, 340, 380];
+
 export const BACKGROUNDS = {
-  slate: { base: "radial-gradient(90% 70% at 75% 10%, #4a5f7c 0%, transparent 60%), radial-gradient(80% 70% at 10% 90%, #33465e 0%, transparent 60%), linear-gradient(160deg, #28354a, #171f2c)", glow: "radial-gradient(60% 50% at 32% 30%, rgba(255,235,190,.16), transparent 70%)", veil: "rgba(12,18,28,.5)", veilSoft: "rgba(16,24,36,.35)", sheet: "#1a2130" },
-  plum: { base: "radial-gradient(120% 90% at 30% 20%, #5a3550 0%, #432639 45%, #2c1a28 100%)", glow: "radial-gradient(70% 60% at 32% 30%, rgba(255,190,200,.22), transparent 70%), radial-gradient(60% 50% at 85% 90%, rgba(255,170,120,.12), transparent 70%)", veil: "rgba(20,10,18,.5)", veilSoft: "rgba(30,15,25,.35)", sheet: "#1e1a1f" },
-  dusk: { base: "radial-gradient(120% 90% at 30% 20%, #3c3a66 0%, #2b2a4c 45%, #1a1a30 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(190,170,255,.22), transparent 70%)", veil: "rgba(14,13,28,.5)", veilSoft: "rgba(20,19,38,.35)", sheet: "#1e1c2e" },
-  ocean: { base: "radial-gradient(120% 90% at 30% 20%, #23506a 0%, #1b3a50 45%, #0f2231 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(140,220,255,.18), transparent 70%)", veil: "rgba(8,20,30,.5)", veilSoft: "rgba(12,28,40,.35)", sheet: "#13212c" },
-  ember: { base: "radial-gradient(120% 90% at 30% 20%, #6a3a3a 0%, #4c2a2c 45%, #2c1819 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(255,170,120,.24), transparent 70%)", veil: "rgba(26,12,12,.5)", veilSoft: "rgba(36,18,18,.35)", sheet: "#271a1a" },
-  forest: { base: "radial-gradient(120% 90% at 30% 20%, #3b5a44 0%, #2a4232 45%, #18261d 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(200,240,170,.16), transparent 70%)", veil: "rgba(10,22,14,.5)", veilSoft: "rgba(16,30,20,.35)", sheet: "#1a241c" },
-  aurora: { base: "radial-gradient(120% 90% at 30% 20%, #2f5c5a 0%, #2b3d55 50%, #1e1c33 100%)", glow: "radial-gradient(70% 60% at 25% 25%, rgba(120,255,210,.18), transparent 70%), radial-gradient(60% 50% at 85% 85%, rgba(190,130,255,.16), transparent 70%)", veil: "rgba(10,20,26,.5)", veilSoft: "rgba(16,28,34,.35)", sheet: "#1c222b" },
-  graphite: { base: "radial-gradient(120% 90% at 30% 20%, #3c3a3e 0%, #2a292c 50%, #19181a 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(255,255,255,.08), transparent 70%)", veil: "rgba(14,14,15,.5)", veilSoft: "rgba(20,20,22,.35)", sheet: "#1d1c1e" },
+  slate: { base: "radial-gradient(90% 70% at 75% 10%, #4a5f7c 0%, transparent 60%), radial-gradient(80% 70% at 10% 90%, #33465e 0%, transparent 60%), linear-gradient(160deg, #28354a, #171f2c)", glow: "radial-gradient(60% 50% at 32% 30%, rgba(255,235,190,.16), transparent 70%)", veil: "rgba(12,18,28,.5)", veilSoft: "rgba(16,24,36,.35)", sheet: "#1a2130", bar: "rgba(48,62,84,.55)", barSolid: "rgba(24,32,46,.78)", barShadow: "rgba(8,14,24,.35)", dock: "rgba(30,42,58,.72)" },
+  plum: { base: "radial-gradient(120% 90% at 30% 20%, #5a3550 0%, #432639 45%, #2c1a28 100%)", glow: "radial-gradient(70% 60% at 32% 30%, rgba(255,190,200,.22), transparent 70%), radial-gradient(60% 50% at 85% 90%, rgba(255,170,120,.12), transparent 70%)", veil: "rgba(20,10,18,.5)", veilSoft: "rgba(30,15,25,.35)", sheet: "#1e1a1f", bar: "rgba(70,45,62,.55)", barSolid: "rgba(38,24,34,.78)", barShadow: "rgba(20,8,16,.35)", dock: "rgba(52,32,46,.72)" },
+  dusk: { base: "radial-gradient(120% 90% at 30% 20%, #3c3a66 0%, #2b2a4c 45%, #1a1a30 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(190,170,255,.22), transparent 70%)", veil: "rgba(14,13,28,.5)", veilSoft: "rgba(20,19,38,.35)", sheet: "#1e1c2e", bar: "rgba(54,52,92,.55)", barSolid: "rgba(28,27,50,.78)", barShadow: "rgba(10,10,26,.35)", dock: "rgba(38,36,66,.72)" },
+  ocean: { base: "radial-gradient(120% 90% at 30% 20%, #23506a 0%, #1b3a50 45%, #0f2231 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(140,220,255,.18), transparent 70%)", veil: "rgba(8,20,30,.5)", veilSoft: "rgba(12,28,40,.35)", sheet: "#13212c", bar: "rgba(34,72,96,.55)", barSolid: "rgba(16,36,50,.78)", barShadow: "rgba(4,16,26,.35)", dock: "rgba(20,46,62,.72)" },
+  ember: { base: "radial-gradient(120% 90% at 30% 20%, #6a3a3a 0%, #4c2a2c 45%, #2c1819 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(255,170,120,.24), transparent 70%)", veil: "rgba(26,12,12,.5)", veilSoft: "rgba(36,18,18,.35)", sheet: "#271a1a", bar: "rgba(92,52,52,.55)", barSolid: "rgba(48,26,27,.78)", barShadow: "rgba(26,8,8,.35)", dock: "rgba(62,34,35,.72)" },
+  forest: { base: "radial-gradient(120% 90% at 30% 20%, #3b5a44 0%, #2a4232 45%, #18261d 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(200,240,170,.16), transparent 70%)", veil: "rgba(10,22,14,.5)", veilSoft: "rgba(16,30,20,.35)", sheet: "#1a241c", bar: "rgba(52,80,60,.55)", barSolid: "rgba(26,40,30,.78)", barShadow: "rgba(8,20,12,.35)", dock: "rgba(32,52,38,.72)" },
+  aurora: { base: "radial-gradient(120% 90% at 30% 20%, #2f5c5a 0%, #2b3d55 50%, #1e1c33 100%)", glow: "radial-gradient(70% 60% at 25% 25%, rgba(120,255,210,.18), transparent 70%), radial-gradient(60% 50% at 85% 85%, rgba(190,130,255,.16), transparent 70%)", veil: "rgba(10,20,26,.5)", veilSoft: "rgba(16,28,34,.35)", sheet: "#1c222b", bar: "rgba(42,78,82,.55)", barSolid: "rgba(24,34,48,.78)", barShadow: "rgba(8,16,22,.35)", dock: "rgba(28,46,56,.72)" },
+  graphite: { base: "radial-gradient(120% 90% at 30% 20%, #3c3a3e 0%, #2a292c 50%, #19181a 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(255,255,255,.08), transparent 70%)", veil: "rgba(14,14,15,.5)", veilSoft: "rgba(20,20,22,.35)", sheet: "#1d1c1e", bar: "rgba(58,56,60,.55)", barSolid: "rgba(30,29,32,.78)", barShadow: "rgba(10,10,12,.35)", dock: "rgba(40,39,42,.72)" },
 };
 
 /** Home Assistant's first screen: per user ("user") or for everyone ("system", admins only). */
@@ -359,6 +363,12 @@ export function openSettings(ctx) {
       b.addEventListener("click", () => { S.setDevice("lite", v); draw(); });
       return b;
     })), (dev.lite || "auto") === "auto" && ctx._slow ? t("lite_hint_slow") : t("lite_hint"));
+    // Two-column popups (A200): automatic (only with the status bar on the side, the iPhone Duo), on or off.
+    const colsRow = () => row(t("popup_cols"), h("div", { class: "hp-seg" }, [["auto", "lite_auto"], ["on", "on"], ["off", "off"]].map(([v, l]) => {
+      const b = h("button", { class: (dev.popupCols || "auto") === v ? "active" : "" }, t(l));
+      b.addEventListener("click", () => { S.setDevice("popupCols", v); draw(); });
+      return b;
+    })), t("popup_cols_hint"));
     // Screensaver (wall layouts only): after how long, darker at night, and a button to see it.
     const saverRows = () => {
       if (!saverLayout(ctx.layout)) return [];
@@ -402,7 +412,40 @@ export function openSettings(ctx) {
         }))));
         rows.push(row(t("photos_pairs"), toggleSwitch(photoPairsOn(dev), () => { S.setDevice("saverPhotoPairs", !photoPairsOn(dev)); draw(); }), t("photos_pairs_hint")));
       }
-      return [...rows, dim, row(t("saver_preview"), tryBtn)];
+      // Darker at night (A211): by the sun, two times or a switch, like the night view; a dark clock or plain black.
+      const dimRows = [];
+      if (dev.saverDim !== false) {
+        const when = dev.saverDimWhen || "sun";
+        dimRows.push(row(t("nv_when"), h("div", { class: "hp-seg" }, [["sun", t("nv_sun")], ["time", t("nv_time")], ["entity", t("nv_entity")]].map(([v, label]) => {
+          const b = h("button", { class: when === v ? "active" : "" }, label);
+          b.addEventListener("click", () => { S.setDevice("saverDimWhen", v === "sun" ? null : v); draw(); });
+          return b;
+        }))));
+        if (when === "entity") {
+          const ids = Object.keys(ctx.hass.states).filter((id) => NIGHT_ENTITY_DOMAINS.includes(domainOf(id)))
+            .sort((a, b) => entityName(ctx.hass, a).localeCompare(entityName(ctx.hass, b)));
+          const sel = h("select", { class: "hp-select" }, h("option", { value: "" }, "–"), ...ids.map((id) => h("option", { value: id }, `${entityName(ctx.hass, id)} (${id})`)));
+          sel.value = dev.saverDimEntity || "";
+          sel.addEventListener("change", () => S.setDevice("saverDimEntity", sel.value || null));
+          const r = row(t("nv_entity"), sel);
+          r.classList.add("stack");
+          dimRows.push(r);
+        }
+        if (when === "time") {
+          const from = h("input", { type: "time", class: "hp-input hp-nv-timein", value: dev.saverDimFrom || "22:00" });
+          const to = h("input", { type: "time", class: "hp-input hp-nv-timein", value: dev.saverDimTo || "06:00" });
+          from.addEventListener("change", () => from.value && S.setDevice("saverDimFrom", from.value));
+          to.addEventListener("change", () => to.value && S.setDevice("saverDimTo", to.value));
+          dimRows.push(row(t("nv_from_to"), h("div", { class: "hp-notice-ctl" }, from, h("span", { class: "hp-muted" }, "–"), to)));
+        }
+        const look = dev.saverDimLook === "black" ? "black" : "clock";
+        dimRows.push(row(t("saver_look"), h("div", { class: "hp-seg" }, [["clock", t("saver_look_clock")], ["black", t("saver_look_black")]].map(([v, label]) => {
+          const b = h("button", { class: look === v ? "active" : "" }, label);
+          b.addEventListener("click", () => { S.setDevice("saverDimLook", v === "clock" ? null : v); draw(); });
+          return b;
+        }))));
+      }
+      return [...rows, dim, ...dimRows, row(t("saver_preview"), tryBtn)];
     };
     // Night view (wall layouts only): at night this tablet turns into a security screen.
     const nightRows = () => {
@@ -460,6 +503,36 @@ export function openSettings(ctx) {
       tryBtn.addEventListener("click", () => ctx._night?.tryNow());
       rows.push(row(t("saver_preview"), tryBtn));
       return rows;
+    };
+    // The blocks of Home: their order, and an eye to hide one (A210).
+    const homeBlocksSection = () => {
+      const label = { chips: t("hb_chips"), scenes: t("scenes"), notices: t("notices"), rooms: t("hb_rooms") };
+      const ic = { chips: "mdi:chip", scenes: "mdi:palette-outline", notices: "mdi:bell-outline", rooms: "mdi:view-grid-outline" };
+      const hidden = new Set(s.homeBlocks?.hidden || []);
+      const order = [...new Set([...(s.homeBlocks?.order || []).filter((k) => HOME_BLOCKS.includes(k)), ...HOME_BLOCKS])];
+      const save = (o, hid) => { S.update((x) => { x.homeBlocks = { order: o, hidden: [...hid] }; }); ctx.rerender?.(); draw(); };
+      const list = h("div", { class: "hp-qlist" }, ...order.map((k, i) => {
+        const btn = (icn, label2, onTap, show = true) => {
+          if (!show) return h("span", { class: "hp-round small", style: "visibility:hidden" });
+          const b = h("button", { class: "hp-round small", "aria-label": label2, title: label2 }, icon(icn));
+          b.addEventListener("click", onTap);
+          return b;
+        };
+        const move = (d) => () => { const o = [...order]; [o[i], o[i + d]] = [o[i + d], o[i]]; save(o, hidden); };
+        const off = hidden.has(k);
+        const eye = btn(off ? "mdi:eye-off-outline" : "mdi:eye-outline", off ? t("show") : t("hide"), () => {
+          const hid = new Set(hidden);
+          if (off) hid.delete(k); else hid.add(k);
+          save(order, hid);
+        });
+        return h("div", { class: `hp-qrow ${off ? "off" : ""}` }, h("span", { class: "hp-qrow-ic" }, icon(ic[k])),
+          h("div", { class: "hp-qrow-text" }, h("b", {}, label[k])),
+          btn("mdi:chevron-up", t("move_up"), move(-1), i > 0), btn("mdi:chevron-down", t("move_down"), move(1), i < order.length - 1), eye);
+      }));
+      const changed = !!(s.homeBlocks?.order?.length || s.homeBlocks?.hidden?.length);
+      const reset = changed ? h("button", { class: "hp-btn" }, icon("mdi:restore"), t("hb_reset")) : null;
+      reset?.addEventListener("click", () => { S.update((x) => { x.homeBlocks = null; }); ctx.rerender?.(); draw(); });
+      return section(t("home_blocks"), h("p", { class: "hp-muted small" }, t("home_blocks_hint")), list, reset);
     };
     // Side panel cameras: the chosen ones first, in their order (up moves one), then the others to switch on.
     const sideCamsPick = (side, setSide) => {
@@ -630,15 +703,21 @@ export function openSettings(ctx) {
           });
           return b;
         }));
+        // How wide the sidebar is on this screen (A207); automatic as before (300 px, 250 px on small screens).
+        rows.push(row(t("side_width"), h("div", { class: "hp-seg" }, SIDE_WIDTHS.map((w) => {
+          const b = h("button", { class: (dev.sideWidth || 0) === w ? "active" : "" }, w ? String(w) : t("automatic"));
+          b.addEventListener("click", () => { S.setDevice("sideWidth", w || null); draw(); });
+          return b;
+        })), t("side_width_hint")));
         const hr = row(t("side_hide_on"), tabChips, t("side_hide_on_hint"));
         hr.classList.add("stack");
         rows.push(hr);
         add("device", section(t("side_panel"), h("p", { class: "hp-muted small" }, t("side_panel_hint")), ...rows));
       }
-      add("device", section(t("set_screen"), sidebarRow(), liteRow(), dev.layout === "security" ? camsRow() : null, ...saverRows()));
+      add("device", section(t("set_screen"), sidebarRow(), liteRow(), colsRow(), dev.layout === "security" ? camsRow() : null, ...saverRows()));
       if (saverLayout(ctx.layout)) add("device", section(t("nv_title"), ...nightRows()));
     } else if (kind === "security") {
-      add("device", section(t("set_screen"), camsRow(), sidebarRow(), liteRow()));
+      add("device", section(t("set_screen"), camsRow(), sidebarRow(), liteRow(), colsRow()));
     }
 
     // Look
@@ -866,6 +945,15 @@ export function openSettings(ctx) {
           return b;
         })), t("waste_mark_hint")), "wasteMark") : null,
         ],
+        appliances: () => [
+        // Whether the chip waits for a machine to run or stays on Home all the time (A209).
+        cats.appliances ? ruled(row(t("waste_show"), h("div", { class: "hp-seg" }, [false, true].map((v) => {
+          const on = (s.appliancesAlways === true) === v;
+          const b = h("button", { class: on ? "active" : "" }, t(v ? "waste_show_always" : "app_show_running"));
+          b.addEventListener("click", () => { S.update((x) => { x.appliancesAlways = v || null; }); ctx.rerender?.(); draw(); });
+          return b;
+        })), t("app_show_hint")), "appliancesAlways") : null,
+        ],
         parcels: () => [
         // Parcels: "Only mine" is a choice of each person, and only there when a parcel says whom it belongs to.
         cats.parcels && parcelsHaveOwners(ctx.hass) ? h("div", { class: "hp-set-row" }, h("div", { class: "hp-set-label" },
@@ -983,7 +1071,7 @@ export function openSettings(ctx) {
       add("home", section(t("home_style"),
         h("div", { class: "hp-home-styles" },
           pick("rooms", "mdi:view-grid-outline", t("home_style_rooms"), t("home_style_rooms_hint")),
-          pick("favorites", "mdi:star-outline", t("home_style_fav"), t("home_style_fav_hint")))), chipsSection, xmasSection,
+          pick("favorites", "mdi:star-outline", t("home_style_fav"), t("home_style_fav_hint")))), homeBlocksSection(), chipsSection, xmasSection,
         noticesSection(ctx, S, draw, noticeState, { section, row }));
       add("rooms", section(t("rooms"),
         // Hue rooms and zones as lights of their own; only where Hue has some.
@@ -1023,7 +1111,10 @@ export function openSettings(ctx) {
       // Security: the popup behind the Security chip, its doors and when they may be open, the good night check.
       const ed = securityEditor(ctx);
       add("security",
-        section(t("ov_watched_label"), h("p", { class: "hp-muted small" }, t("set_sec_items_hint")), ed.items),
+        // Folded like the other long lists, with a summary on top (A219, #154); the order stays, it is set here.
+        section(t("ov_watched_label"), h("p", { class: "hp-muted small" }, t("set_sec_items_hint")),
+          fold(ed.items, "secitems", t("ov_watched_label"), { reorder: false, isOn: (r) => r.classList.contains("hp-qrow") && !r.classList.contains("off"),
+            summary: (n) => t("sec_watched_n_of_m", { n, m: ed.items.querySelectorAll(".hp-qrow").length }) })),
         section(t("set_sec_popup"), h("p", { class: "hp-muted small" }, t("set_sec_popup_hint")), ed.parts),
         camerasSection(),
         section(t("gn_title"), row(t("gn_setting"), toggleSwitch(s.nightCheck === true, () => {
@@ -1053,6 +1144,40 @@ export function openSettings(ctx) {
           }));
           add("rooms", section(t("players"), h("p", { class: "hp-muted small" }, t("set_players_hint")), fold(list, "players", t("players"))));
         }
+      }
+      // Pools (A217): pick sensors, pump, heater and light by hand; the automatic choice stays as the default.
+      const poolDevs = poolDevices(ctx.hass);
+      if (poolDevs.length) {
+        const nameOf = (id) => entityName(ctx.hass, id);
+        const rows = [];
+        for (const dev of poolDevs) {
+          const auto = poolSlots(ctx.hass, dev, null);
+          const own = s.poolPick?.[dev] || {};
+          const dn = ctx.hass.devices?.[dev]?.name_by_user || ctx.hass.devices?.[dev]?.name || t("pool_title");
+          rows.push(h("div", { class: "hp-group-label" }, dn));
+          for (const [k, doms, label] of POOL_PICKS) {
+            const ids = Object.keys(ctx.hass.states).filter((id) => doms.includes(domainOf(id))).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+            const sel = h("select", { class: "hp-select" }, h("option", { value: "" }, auto[k] ? t("set_energy_auto", { name: nameOf(auto[k]) }) : "–"),
+              ...ids.map((id) => h("option", { value: id }, `${nameOf(id)} (${id})`)));
+            sel.value = own[k] || "";
+            sel.addEventListener("change", () => S.update((x) => {
+              const all = { ...(x.poolPick || {}) };
+              const mine = { ...(all[dev] || {}) };
+              if (sel.value) mine[k] = sel.value;
+              else delete mine[k];
+              if (Object.keys(mine).length) all[dev] = mine;
+              else delete all[dev];
+              x.poolPick = Object.keys(all).length ? all : null;
+            }));
+            const r = row(t(label), sel);
+            r.classList.add("stack");
+            r.dataset.picked = own[k] ? "1" : "";
+            rows.push(r);
+          }
+        }
+        const total = POOL_PICKS.length * poolDevs.length;
+        add("rooms", section(t("pool_title"), h("p", { class: "hp-muted small" }, t("pool_pick_hint")),
+          fold(h("div", {}, ...rows), "poolpick", t("pool_title"), { reorder: false, isOn: (r) => r.dataset.picked === "1", summary: (n) => t("picked_n_of_m", { n, m: total }) })));
       }
       // Energy: which sensor shows the power right now. Totals and costs stay with Home Assistant's energy settings.
       const raw = ctx.energyPrefsRaw;
@@ -1549,7 +1674,7 @@ export function openSettings(ctx) {
       for (const area of INTG_AREAS) {
         const here = missing.filter((x) => x.area === area);
         if (!here.length) continue;
-        const open = intgOpen[area] !== false;
+        const open = intgOpen[area] === true; // A218: start folded, a tap opens one
         rows.push(fold(area, t(`intg_area_${area}`), here.length, open, () => { intgOpen[area] = !open; draw(); }));
         if (open) for (const it of here) rows.push(intgRow(it, false));
       }

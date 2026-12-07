@@ -10,9 +10,10 @@ const SLOTS = [
   ["temp", /^sensor\..*_(temperature|wassertemperatur|water_temperature)$/],
   ["ph", /^sensor\.(?!.*(control|approach|dosing|target|alert|pause)).*_ph$/],
   ["phTarget", /^number\..*_ph_target$/],
-  ["phMin", /^number\..*_ph_alert_min$/],
-  ["phMax", /^number\..*_ph_alert_max$/],
-  ["redox", /^sensor\..*_redox$/],
+  // A Tuya tester names the limits _ph_warn_min/_max and the redox ORP (A217, #147).
+  ["phMin", /^(number|sensor)\..*_(ph_alert_min|ph_warn_min)$/],
+  ["phMax", /^(number|sensor)\..*_(ph_alert_max|ph_warn_max)$/],
+  ["redox", /^sensor\..*_(redox|orp)$/],
   ["redoxTarget", /^sensor\..*_(se_timed_cycle_redox_limit|redox_target)$/],
   ["salt", /^sensor\..*_salt$/],
   ["saltAdd", /^sensor\..*_salt_to_add$/],
@@ -22,6 +23,23 @@ const SLOTS = [
   ["lastMsg", /^sensor\..*_last_mqtt_message$/],
   ["canister", /^sensor\..*_ph_minus_canister_status$/],
 ];
+
+/** What can be picked by hand for a pool (A217): [slot, domains, label key]. */
+export const POOL_PICKS = [
+  ["temp", ["sensor"], "pool_water"], ["ph", ["sensor"], "pool_ph"], ["phTarget", ["number", "sensor"], "pool_ph_target"],
+  ["phMin", ["number", "sensor"], "pool_ph_min"], ["phMax", ["number", "sensor"], "pool_ph_max"], ["redox", ["sensor"], "pool_redox"],
+  ["salt", ["sensor"], "pool_salt"], ["pump", ["switch", "sensor", "binary_sensor"], "pool_pump"], ["heater", ["climate"], "pool_heater"],
+  ["light", ["light", "switch"], "pool_light"],
+];
+
+/** A pool's slots: picked by hand first (house setting poolPick, A217), else found on the device; a pick that is gone falls back. */
+export function poolSlots(hass, dev, pick) {
+  const auto = slotsOf(hass, dev, SLOTS);
+  const own = pick?.[dev] || {};
+  const out = { ...auto };
+  for (const [k] of POOL_PICKS) if (own[k] && hass.states?.[own[k]]) out[k] = own[k];
+  return out;
+}
 
 /** Pool controllers: a device with a pH sensor and a redox or chlorine sensor. */
 export function poolDevices(hass) {
@@ -62,10 +80,10 @@ function scale(label, ic, { lo, hi, goodLo, goodHi, digits = 1, unit = "" }) {
 
 export function openPool(ctx, dev) {
   const hass = ctx.hass;
-  const s = slotsOf(hass, dev, SLOTS);
+  const s = poolSlots(hass, dev, ctx.settings?.s?.poolPick);
   const d = hass.devices?.[dev];
   const area = ctx.model.areaById.get(d?.area_id)?.name;
-  const lights = Object.keys(hass.states).filter((id) => domainOf(id) === "light" && /pool/i.test(id) && hass.states[id].state !== "unavailable");
+  const lights = s.light ? [s.light] : Object.keys(hass.states).filter((id) => domainOf(id) === "light" && /pool/i.test(id) && hass.states[id].state !== "unavailable");
 
   const temp = h("b");
   const tempSub = h("small");
@@ -75,12 +93,26 @@ export function openPool(ctx, dev) {
   const redox = scale(t("pool_redox"), "mdi:flask-outline", { lo: 400, hi: 900, goodLo: 650, goodHi: 800, digits: 0, unit: " mV" });
   const sSalt = stat("mdi:shaker-outline", t("pool_salt"));
   const sPump = stat("mdi:pump", t("pool_pump"));
-  const stats = h("div", { class: "hp-app-stats" }, sSalt, sPump);
+  // The pool heater (A217): now and target, a tap opens the thermostat popup.
+  const sHeat = stat("mdi:radiator", t("pool_heater"));
+  if (s.heater) {
+    sHeat.setAttribute("role", "button");
+    sHeat.style.cursor = "pointer";
+    sHeat.addEventListener("click", () => import("./climate.js").then((m) => m.openThermostat(ctx, s.heater)));
+  }
+  // A filter pump that is a switch can be switched right here.
+  const pumpSw = s.pump && domainOf(s.pump) === "switch";
+  if (pumpSw) {
+    sPump.setAttribute("role", "button");
+    sPump.style.cursor = "pointer";
+    sPump.addEventListener("click", () => ctx.hass.callService("switch", "toggle", { entity_id: s.pump }));
+  }
+  const stats = h("div", { class: "hp-app-stats" }, sSalt, sPump, ...(s.heater ? [sHeat] : []));
   const hints = h("div", { class: "hp-app-hints" });
   const lightBox = h("div", { class: "hp-modes hp-pk-chips" });
   const lightBtns = lights.map((id) => {
     const b = h("button", { class: "hp-chip" }, icon("mdi:lightbulb-outline"), (hass.states[id].attributes.friendly_name || id).replace(/garten|pool|light bulb|licht/gi, "").trim() || t("pool_light"));
-    b.addEventListener("click", () => ctx.hass.callService("light", "toggle", { entity_id: id }));
+    b.addEventListener("click", () => ctx.hass.callService(domainOf(id), "toggle", { entity_id: id }));
     lightBox.append(b);
     return [id, b];
   });
@@ -108,6 +140,11 @@ export function openPool(ctx, dev) {
     sSalt.set(salt != null ? `${fmt(hs, salt, 1)} g/l` : "–");
     const pump = hs.states[s.pump]?.state;
     sPump.set(live(hs, s.pump) ? (/off|aus/i.test(pump) ? t("off") : t("on")) : "–");
+    if (s.heater) {
+      const ha = hs.states[s.heater]?.attributes || {};
+      const parts = [ha.current_temperature != null ? `${fmt(hs, ha.current_temperature, 1)}°` : null, ha.temperature != null ? `→ ${fmt(hs, ha.temperature, 1)}°` : null].filter(Boolean);
+      sHeat.set(hs.states[s.heater]?.state === "off" ? t("off") : parts.join(" ") || "–");
+    }
     const list = [];
     if (offline) list.push(hint("mdi:wifi-off", t("pool_offline", { when: live(hs, s.lastMsg) ? ago(hs, hs.states[s.lastMsg].state) : "?" }), true));
     const add = num(hs, s.saltAdd);

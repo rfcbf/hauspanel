@@ -1,14 +1,16 @@
 // Layouts and the building blocks they share: home status, scenes, room cards, room view, room menu.
 import { isTodoKey, todoOfKey, todoCard, TODO_PREFIX } from "./todocard.js";
+import { MEALS_KEY, mealsCard, mealCalendars } from "./meals.js";
 import { isLinkKey, linkOf, linkTile, linkList, linkSub, createLink } from "./links.js";
 import { fuelStations, fuelPrefs, fuelChipText, openFuel } from "./fuel.js";
 import { ruleOff } from "./rules.js";
 import { h, icon, formatNumber, formatTime, formatDate, bindTapHold, domainOf, entityName, isUnavailable, memo } from "./util.js";
 import { windowsOf, windowState, windowAjar, windowIcon } from "./windows.js";
-import { isOn, roomPresence, roomHasContent, dedupeGroups, countedLights, trackedOf, roomClimateTemp, cardPicture, shownAreas, homeRoomKeys, roomHidden } from "./model.js";
+import { roomDoors, doorsOpen } from "./doors.js";
+import { isOn, roomPresence, roomHasContent, dedupeGroups, countedLights, trackedOf, roomClimateTemp, cardPicture, shownAreas, homeRoomKeys, roomHidden, hideMatcher } from "./model.js";
 import { createTile, createSeparator, createScenePill } from "./tile.js";
 import { MEDIA, entityIcon, stateText, isShade, confirmFirst } from "./domains.js";
-import { watchSepRows } from "./fit.js";
+import { watchSepRows, watchFavCols } from "./fit.js";
 import { sortable } from "./drag.js";
 import { t, currentLang } from "./i18n.js";
 import { sideWidgets, sideShownOn, sideFolded, SIDE_DEFAULTS, sideCameras, camerasWidget, camSetup } from "./sidepanel.js";
@@ -19,10 +21,10 @@ import { createShadeGroupTile, shadeGroupKey } from "./shades.js";
 import { openSheet } from "./dialogs.js";
 import { openAppliance, applianceKind, openAppliances, applianceChip, readAppliance, stateLabel, sensorsOf } from "./appliance.js";
 import { openPrinter, printerForEntity, runningPrinters, printerText, printerName, printerOf } from "./printer.js";
-import { nowRunning, roomAppliances, foldedPlugs, houseAppliances } from "./usage.js";
+import { nowRunning, roomAppliances, foldedPlugs, houseAppliances, applianceHide } from "./usage.js";
 import { runningPowerDevices, powerDeviceText } from "./powerdevice.js";
-import { carDevices, carName, carText, openCar } from "./car.js";
-import { poolDevices, openPool } from "./pool.js";
+import { carDevices, carName, carText, carTilePct, openCar } from "./car.js";
+import { poolDevices, openPool, poolSlots } from "./pool.js";
 import { openEnergyFlow, livePower } from "./energyflow.js";
 import { openLeave, leaveItems } from "./leave.js";
 import { classicPopups, openSecurityOverview, openLightOverview, openClimateOverview } from "./overviews.js";
@@ -65,7 +67,7 @@ const unifi = (ctx) => memo(ctx, "unifi", () => unifiNet(ctx.hass));
 const prints = (ctx, all) => memo(ctx, all ? "printersAll" : "printers", () => runningPrinters(ctx.hass, all ? { all: true } : undefined));
 const babyCam = (ctx) => memo(ctx, "babyCam", () => babyCamera(ctx));
 
-const exists = (ctx) => (k) => k.startsWith("sep:") || !!ctx.hass.states[k] || (isLinkKey(k) ? !!linkOf(ctx.settings.s, k) : false) || (isTodoKey(k) ? !!ctx.hass.states[todoOfKey(k)] : false) || (k.startsWith("bby:") ? !!babyCam(ctx) : k.startsWith("wbx:") ? boxes(ctx).includes(k.slice(4)) : /^(app|prn|car|pol|bel|hpu|net):/.test(k) && !!ctx.hass.devices?.[k.slice(4)]);
+const exists = (ctx) => (k) => k.startsWith("sep:") || !!ctx.hass.states[k] || (isLinkKey(k) ? !!linkOf(ctx.settings.s, k) : false) || (isTodoKey(k) ? !!ctx.hass.states[todoOfKey(k)] : false) || (k === MEALS_KEY ? mealCalendars(ctx.hass).length > 0 : false) || (k.startsWith("bby:") ? !!babyCam(ctx) : k.startsWith("wbx:") ? boxes(ctx).includes(k.slice(4)) : /^(app|prn|car|pol|bel|hpu|net):/.test(k) && !!ctx.hass.devices?.[k.slice(4)]);
 
 /** Lights and switches of a room, for counts, dots and the power button. */
 export function roomStats(ctx, area) {
@@ -218,7 +220,7 @@ export function homeCats(ctx) {
   const fuel = fuelStations(ctx.hass).length ? chip("fuel", "mdi:gas-station", t("fuel"), () => openFuel(ctx)) : null;
   // The household machines: no chip at all in a house without one, and on Home only while something
   // runs or waits to be emptied (#102).
-  const machines = () => houseAppliances(ctx.hass);
+  const machines = () => houseAppliances(ctx.hass, undefined, applianceHide(ctx));
   const appliances = machines().length ? chip("appliances", "mdi:washing-machine", t("appliances"), () => openAppliances(ctx)) : null;
   // Maintenance only shows up when something needs looking after.
   const maint = chip("maint", "mdi:wrench-outline", t("maintenance"), () => openMaintenanceSheet(ctx));
@@ -251,11 +253,9 @@ export function homeCats(ctx) {
       light.classList.toggle("active", n > 0);
     }
     if (climate) {
-      const heating = climates.filter((id) => ["heating", "preheating"].includes(hass.states[id]?.attributes.hvac_action)).length;
-      const temps = shownAreas(m, ctx.settings.s).map((a) => roomTempNum(hass, a, ctx.settings.s.roomClimate?.[a.id])).filter((v) => v != null && v > -25 && v < 60);
-      const range = temps.length ? `${formatNumber(hass, Math.min(...temps), 0)}–${formatNumber(hass, Math.max(...temps), 0)}°` : "";
-      climate.val.textContent = heating ? t("n_heating", { n: heating }) : range;
-      climate.classList.toggle("active", heating > 0);
+      const c = climateSummary(ctx, hass, climates);
+      climate.val.textContent = c.heating ? t("n_heating", { n: c.heating }) : c.range;
+      climate.classList.toggle("active", c.heating > 0);
     }
     if (sec) {
       const s = openSecurity(ctx, hass);
@@ -309,7 +309,7 @@ export function homeCats(ctx) {
     }
     if (appliances) {
       const list = machines().map((a) => ({ name: a.name, ...readAppliance(hass, sensorsOf(hass, a.dev)) }));
-      const c = applianceChip(list);
+      const c = applianceChip(list, ctx.settings.s.appliancesAlways === true);
       appliances.hidden = !c.show && !editing;
       appliances.val.textContent = c.text;
       appliances.classList.toggle("active", !!c.active);
@@ -404,7 +404,7 @@ const LIST_SIZES = ["2x2", "2x1", "4x1", "4x2", "2x3", "4x3", "4x4"];
  * The sizes a card offers. Taller sizes only make sense where there is a list to show more of — a
  * to-do list or Today. On a 4×2 card you could see about one entry (#85).
  */
-export const favSizesFor = (key) => (/^todo:/.test(String(key)) || key === "card:today" ? LIST_SIZES : FAV_SIZES);
+export const favSizesFor = (key) => (/^todo:/.test(String(key)) || key === "card:today" || key === "card:meals" ? LIST_SIZES : FAV_SIZES);
 
 function favSize(ctx, el, key) {
   const sizes = favSizesFor(key);
@@ -557,6 +557,29 @@ function securityCard(ctx, container) {
   return el;
 }
 
+/**
+ * What the Climate chip and the climate card say (A224), worked out once so they never differ: how many
+ * thermostats heat or cool, the rooms where it heats (each once, in the order of the thermostats), and the span
+ * of the room temperatures ("19–23°", empty without one).
+ */
+export function climateSummary(ctx, hass, climates) {
+  const m = ctx.model;
+  const act = (id) => hass.states[id]?.attributes?.hvac_action;
+  const heatingIds = climates.filter((id) => ["heating", "preheating"].includes(act(id)));
+  const rooms = [];
+  for (const id of heatingIds) {
+    const a = m.areaById?.get(m.areaOf?.[id]);
+    const name = a?.name || t("other");
+    if (!rooms.includes(name)) rooms.push(name);
+  }
+  const temps = shownAreas(m, ctx.settings.s).map((a) => roomTempNum(hass, a, ctx.settings.s.roomClimate?.[a.id])).filter((v) => v != null && v > -25 && v < 60);
+  const range = temps.length ? `${formatNumber(hass, Math.min(...temps), 0)}–${formatNumber(hass, Math.max(...temps), 0)}°` : "";
+  return { heating: heatingIds.length, cooling: climates.filter((id) => act(id) === "cooling").length, rooms, range };
+}
+
+/** Room names in a short line: the first two, then "+n" (A224). */
+export const shortRooms = (rooms, max = 2) => (rooms.length > max ? `${rooms.slice(0, max).join(", ")} +${rooms.length - max}` : rooms.join(", "));
+
 /** The climate popup behind the chip and the card: classic list or the overview, as set under Look. */
 export function openClimatePopup(ctx, climates) {
   if (!climates.length) return;
@@ -569,22 +592,17 @@ function climateCard(ctx, container) {
   const sub = h("div", { class: "hp-sub" });
   const el = h("div", { class: "hp-card hp-sumcard climate", dataset: { key: "card:climate" }, role: "button" },
     h("div", { class: "hp-card-label" }, h("div", { class: "hp-tile-icon" }, icon("mdi:thermometer")), t("climate")), big, sub, editMinus(ctx, container, "card:climate"));
-  const pick = () => {
-    const c = ctx.model.all.filter((id) => id.startsWith("climate."));
-    return c.find((id) => isOn(ctx.hass.states[id])) || c[0];
-  };
+  const climates = () => ctx.model.all.filter((id) => id.startsWith("climate."));
   // Like the Climate chip: the whole house's climate popup, not one thermostat.
-  bindTapHold(el, { canStart: () => !ctx.editing, tap: () => openClimatePopup(ctx, ctx.model.all.filter((id) => id.startsWith("climate."))) });
+  bindTapHold(el, { canStart: () => !ctx.editing, tap: () => openClimatePopup(ctx, climates()) });
+  // Says what the chip says (A224): how many heat and in which rooms, else the span of the room temperatures.
   el.update = (hass) => {
-    const id = pick();
-    const st = id && hass.states[id];
-    if (!st) return;
+    const c = climateSummary(ctx, hass, climates());
     // No lamp glow for heating: the icon turns warm only while it really heats.
-    el.classList.toggle("heating", ["heating", "preheating"].includes(st.attributes.hvac_action));
-    el.classList.toggle("cooling", st.attributes.hvac_action === "cooling");
-    const cur = st.attributes.current_temperature;
-    big.textContent = cur != null ? `${formatNumber(hass, cur, 0)}°` : (hass.formatEntityState?.(st) || st.state);
-    sub.textContent = [st.attributes.friendly_name, hass.formatEntityState?.(st) || st.state].filter(Boolean).join(" · ");
+    el.classList.toggle("heating", c.heating > 0);
+    el.classList.toggle("cooling", !c.heating && c.cooling > 0);
+    big.textContent = c.heating ? t("n_heating", { n: c.heating }) : c.range || "–";
+    sub.textContent = c.heating ? shortRooms(c.rooms) : t("cl_not_heating");
   };
   el.update(ctx.hass);
   ctx.live.push(el);
@@ -705,6 +723,7 @@ export function overview(ctx, { container = "home", own = false, onAdd = null } 
     else if (key.startsWith("sep:")) el = createSeparator(ctx, container, key, ctx.settings.sepTitle(container, key));
     else if (isLinkKey(key)) el = linkTile(ctx, key, { container });
     else if (isTodoKey(key)) el = todoCard(ctx, key, { container, minus: editMinus(ctx, container, key) });
+    else if (key === MEALS_KEY) { el = mealsCard(ctx, { container, minus: editMinus(ctx, container, key) }); ctx.live.push(el); }
     else if (/^(app|prn|car|pol|bel|hpu|net|bby|wbx):/.test(key)) {
       el = deviceKeyTile(ctx, key, { container });
       ctx.live.push(el);
@@ -716,7 +735,7 @@ export function overview(ctx, { container = "home", own = false, onAdd = null } 
     else if (el && (key.startsWith("room:") || key.startsWith("card:"))) applyCardSize(ctx, el, key);
     if (el) grid.append(el);
   }
-  if (own) grid.classList.add("hp-favgrid");
+  if (own) { grid.classList.add("hp-favgrid"); watchFavCols(grid); }
   const add = h("button", { class: "hp-addcard" }, h("span", {}, icon("mdi:plus")), t("add_devices"));
   add.addEventListener("click", () => (onAdd ? onAdd() : ctx.openAdd(container, auto)));
   grid.append(add);
@@ -742,10 +761,13 @@ function availableCards(ctx) {
   if (m.security.length) out.push("card:security");
   if (m.all.some((id) => id.startsWith("climate."))) out.push("card:climate");
   if (m.media.length) out.push("card:media");
+  // The meal plan, with Home Assistant's Mealie integration (A206): only added by hand.
+  if (mealCalendars(ctx.hass).length) out.push(MEALS_KEY);
   return out;
 }
 const CARD_INFO = { "card:media": ["mdi:music", "fav_card_media", "fav_card_media_sub"], "card:security": ["mdi:shield-outline", "security", "fav_card_security_sub"],
-  "card:climate": ["mdi:thermometer", "climate", "fav_card_climate_sub"], "card:today": ["mdi:calendar-today", "card_today", "fav_card_today_sub"] };
+  "card:climate": ["mdi:thermometer", "climate", "fav_card_climate_sub"], "card:today": ["mdi:calendar-today", "card_today", "fav_card_today_sub"],
+  [MEALS_KEY]: ["mdi:silverware-fork-knife", "meal_plan", "meals_card_sub"] };
 
 const DEVICE_KEY = /^(app|prn|car|pol|bel|hpu|net|bby|wbx):/;
 
@@ -1063,14 +1085,17 @@ function createBundleTile(ctx, key, { container, variant = "tile" }) {
       el.classList.toggle("has-pic", !!url);
     } else if (car) {
       stateEl.textContent = carText(hs, dev) || t("unavailable");
-      const b = Number(Object.values(hs.entities || {}).filter((e) => e.device_id === dev && /_(batteriestand|battery_level)$/.test(e.entity_id)).map((e) => hs.states[e.entity_id]?.state)[0]);
-      fill.style.width = `${Number.isFinite(b) ? b : 0}%`;
-      bar.hidden = !Number.isFinite(b);
+      // The bar shows the level the text names, never the 12 V battery (A208).
+      const b = carTilePct(hs, dev);
+      fill.style.width = `${b ?? 0}%`;
+      bar.hidden = b == null;
       el.classList.toggle("on", /charging|laden/i.test(stateEl.textContent) || false);
     } else {
       const ent = (re) => Object.values(hs.entities || {}).find((e) => e.device_id === dev && re.test(e.entity_id))?.entity_id;
-      const temp = Number(hs.states[ent(/^sensor\..*_(temperature|wassertemperatur)$/)]?.state);
-      const ph = Number(hs.states[ent(/^sensor\..*_ph$/)]?.state);
+      // The sensors picked for the pool come first (A217).
+      const ps = poolSlots(hs, dev, ctx.settings?.s?.poolPick);
+      const temp = Number(hs.states[ps.temp || ent(/^sensor\..*_(temperature|wassertemperatur)$/)]?.state);
+      const ph = Number(hs.states[ps.ph || ent(/^sensor\..*_ph$/)]?.state);
       const online = hs.states[ent(/_device_online$/)]?.state;
       stateEl.textContent = [Number.isFinite(temp) && temp < 45 ? `${formatNumber(hs, temp, 1)}°` : null, Number.isFinite(ph) ? `pH ${formatNumber(hs, ph, 1)}` : null, online === "off" ? t("pool_offline_short") : null].filter(Boolean).join(" · ") || t("unavailable");
       bar.hidden = true;
@@ -1328,6 +1353,7 @@ export function itemsBox(ctx, g, variant) {
     if (key.startsWith("sep:")) el = createSeparator(ctx, g.container, key, ctx.settings.sepTitle(g.container, key));
     else if (isLinkKey(key)) el = linkTile(ctx, key, { container: g.container, variant: variant === "list" ? "row" : "tile" });
     else if (isTodoKey(key)) el = todoCard(ctx, key, { container: g.container, minus: editMinus(ctx, g.container, key) });
+    else if (key === MEALS_KEY) { el = mealsCard(ctx, { container: g.container, minus: editMinus(ctx, g.container, key) }); ctx.live.push(el); }
     else if (/^(app|prn|car|pol|bel|hpu|net|bby|wbx):/.test(key)) el = deviceKeyTile(ctx, key, { container: g.container, variant: variant === "list" ? "row" : "tile" });
     else if (key === gkey) {
       el = createShadeGroupTile(ctx, { ids: grouped, areaName: g.areaName, container: g.container, key,
@@ -1410,6 +1436,9 @@ export function roomView(ctx, area, variant = "grid", { big = false, hideName = 
     // Windows, only while one is open or tilted, with the words of the room popup (#95).
     const win = roomWindowChip(hass, roomWindowIds(ctx, area));
     if (win) parts.push(win);
+    // Doors next to the windows, only while one stands open (A205).
+    const doorsNow = doorsOpen(hass, roomDoorIds(ctx, area));
+    if (doorsNow) parts.push(["mdi:door-open", `${t("th_doors")} · ${t("th_n_open", { n: doorsNow })}`, "warn"]);
     const sig = parts.map((p) => p.join()).join("|");
     if (chips.dataset.sig !== sig) {
       chips.dataset.sig = sig;
@@ -1428,6 +1457,13 @@ export function roomView(ctx, area, variant = "grid", { big = false, hideName = 
 const roomWindowIds = (ctx, area) => memo(ctx, `win:${area.id}`, () => {
   const inRoom = new Set(area.all || []);
   return windowsOf(ctx.hass, (id) => inRoom.has(id) || ctx.model.areaOf?.[id] === area.id).map((w) => w.id);
+});
+
+/** The door contacts of a room page (A205), hidden ones and a gate's left out, like the room popup. */
+const roomDoorIds = (ctx, area) => memo(ctx, `door:${area.id}`, () => {
+  const hideRule = hideMatcher(ctx.hass, ctx.settings.s.hide);
+  const roomHide = new Set(ctx.settings.cont(`room:${area.id}`).hidden || []);
+  return roomDoors(ctx.hass, area.all, (id) => !hideRule(id) && !roomHide.has(id));
 });
 
 /** The window chip of a room page: [icon, text, class], or null while every window is closed. */
@@ -1604,6 +1640,12 @@ export function sideTabs(ctx) {
  * The Panel layout with or without its sidebar: hidden on some tabs (#86), the page takes the full width and
  * gets a slim row with the menu button and the clock instead.
  */
+/** The sidebar width picked for this screen (A207), or null for automatic. */
+export function sideWidthOf(device) {
+  const w = Number(device?.sideWidth);
+  return [250, 300, 340, 380].includes(w) ? w : null;
+}
+
 function sideLayout(ctx, selected, main, opts) {
   const side = { ...SIDE_DEFAULTS, ...(ctx.settings.s.side || {}) };
   const folded = sideFolded(ctx.settings.device);
@@ -1621,7 +1663,10 @@ function sideLayout(ctx, selected, main, opts) {
     // Fork da casa: a alça fica fora do painel, num contêiner que não rola, então não anda junto com a
     // rolagem nem cobre os itens de dentro.
     const col = h("div", { class: "hp-side-col" }, panel, handle(true));
-    return h("div", { class: "hp-layout hp-layout-sidebar" }, col, main);
+    const el = h("div", { class: "hp-layout hp-layout-sidebar" }, col, main);
+    const w = sideWidthOf(ctx.settings.device);
+    if (w) el.style.setProperty("--hp-side-w", `${w}px`);
+    return el;
   }
   const clock = h("div", { class: "hp-clock" });
   clock.update = (hass) => { clock.textContent = formatTime(hass, new Date()); };
@@ -1740,15 +1785,35 @@ function homeCams(ctx) {
   return h("section", { class: "hp-home-camsec" }, h("div", { class: "hp-label hp-home-label" }, t("cameras")), camerasWidget(ctx, ids, "hp-home-cams"));
 }
 
+/** The blocks of Home, in their default order (A210). */
+export const HOME_BLOCKS = ["chips", "scenes", "notices", "rooms"];
+
+/** The blocks of Home to draw, in order (A210): the own order first, the rest in the default order, hidden ones left out. */
+export function homeBlockOrder(s) {
+  const own = Array.isArray(s?.homeBlocks?.order) ? s.homeBlocks.order.filter((k) => HOME_BLOCKS.includes(k)) : [];
+  const hidden = new Set(Array.isArray(s?.homeBlocks?.hidden) ? s.homeBlocks.hidden : []);
+  return [...new Set([...own, ...HOME_BLOCKS])].filter((k) => !hidden.has(k));
+}
+
 export function renderHome(ctx, layout) {
   if (layout === "focus") return h("div", { class: "hp-layout hp-layout-focus" }, h("div", { class: "hp-focus-slide" }, focusHome(ctx)));
-  const scenes = scenesBlock(ctx, "scenes:home", ctx.allScenes(), t("scenes"));
-  if (layout === "sidebar" && !ctx.narrow) {
-    return sideLayout(ctx, "overview",
-      h("div", { class: "hp-side-main" }, h("div", { class: "hp-side-title" }, t("tab_home")), homeCats(ctx), sideScenes(ctx) ? null : scenes, noticesBlock(ctx),
-        homeCams(ctx), ctx.settings.s.homeStyle === "favorites" ? null : h("div", { class: "hp-label hp-rooms-label" }, t("rooms")), homeBody(ctx, layout)));
+  const side = layout === "sidebar" && !ctx.narrow;
+  const block = {
+    chips: () => homeCats(ctx),
+    scenes: () => (side && sideScenes(ctx) ? null : scenesBlock(ctx, "scenes:home", ctx.allScenes(), t("scenes"))),
+    notices: () => noticesBlock(ctx),
+    rooms: () => (side && ctx.settings.s.homeStyle !== "favorites"
+      ? [h("div", { class: "hp-label hp-rooms-label" }, t("rooms")), homeBody(ctx, layout)] : [homeBody(ctx, layout)]),
+  };
+  // Fork da casa: no layout Painel, as câmeras do Início ficam logo antes dos cômodos; com os cômodos ocultos, no fim.
+  const cams = side ? homeCams(ctx) : null;
+  const order = homeBlockOrder(ctx.settings.s);
+  const parts = order.flatMap((k) => (k === "rooms" && cams ? [cams, ...block[k]()] : block[k]())).filter(Boolean);
+  if (cams && !order.includes("rooms")) parts.push(cams);
+  if (side) {
+    return sideLayout(ctx, "overview", h("div", { class: "hp-side-main" }, h("div", { class: "hp-side-title" }, t("tab_home")), ...parts));
   }
-  return h("div", { class: "hp-layout hp-layout-home" }, homeCats(ctx), scenes, noticesBlock(ctx), homeBody(ctx, layout));
+  return h("div", { class: "hp-layout hp-layout-home" }, ...parts);
 }
 
 /**

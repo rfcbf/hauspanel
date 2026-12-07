@@ -175,3 +175,11 @@ test("hiding lists fold with how many of them hide something (#109)", async () =
   // What hides something stays on top, in its own order, the rest after it.
   assert.deepEqual(onTop(["a", "b", "c", "d"], ["light", "sensor", "switch", "button"], new Set(["switch", "light"])), ["a", "c", "b", "d"]);
 });
+
+test("A219: the doors, gates and locks under Settings → Security fold with a summary, keeping their own order (#154)", async () => {
+  const { t } = await import(LIB + "i18n.js");
+  assert.equal(t("sec_watched_n_of_m", { n: 5, m: 12 }), "5 of 12 watched");
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL(LIB + "settings.js"), "utf8");
+  assert.match(src, /fold\(ed\.items, "secitems", t\("ov_watched_label"\), \{ reorder: false/);
+});

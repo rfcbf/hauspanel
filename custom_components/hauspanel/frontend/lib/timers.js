@@ -114,6 +114,7 @@ export function timerBlock(ctx, entityId) {
     const at = ctx.timers?.at(entityId);
     const on = window ? isOpen(st) : st && !["off", "unavailable", "unknown"].includes(st.state);
     el.hidden = !at && !on;
+    el.classList.toggle("run", !!at);
     if (el.hidden) return el.replaceChildren();
     const running = window ? "timer_close_running" : "timer_running";
     const label = h("div", { class: "hp-timer-label" }, icon("mdi:timer-outline"),

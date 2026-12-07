@@ -3,16 +3,30 @@
 import { h, icon, bindTapHold } from "./util.js";
 import { renderHome, renderPage, roomView, roomStats, roomTemp, onText, switchRoom, roomsByFloor, floorHeading } from "./layouts.js";
 import { t } from "./i18n.js";
-import { roomPresence, trackedOf } from "./model.js";
+import { roomPresence, trackedOf, cardPicture } from "./model.js";
 
 /** Phones: the smaller side of the screen is under 500 px (iPhone in portrait and landscape). */
 export const isPhoneScreen = () => Math.min(window.innerWidth, window.innerHeight) < 500;
+
+/**
+ * The phone's own way of showing the rooms (A202). The panel's roomsView is shared with tablets on the same
+ * panel, which know other values: cards → two per line, rows → one per line, fit → compact. Without a choice:
+ * the old roomsGrid switch, else one per line.
+ */
+export function phoneRoomsView(s) {
+  const v = s?.roomsView;
+  if (v === "list" || v === "grid" || v === "compact") return v;
+  if (v === "cards") return "grid";
+  if (v === "rows") return "list";
+  if (v === "fit") return "compact";
+  return s?.roomsGrid ? "grid" : "list";
+}
 
 /** The list on the Rooms tab, by floor: one row per room with what is on, the temperature and a power button. */
 function roomList(ctx) {
   // Rows or half-width cards (two per line), switched with the small buttons on top (in edit mode only).
   // "list": one per line · "grid": two per line as cards · "compact": two per line, as low as a row.
-  const mode = ctx.settings.s.roomsView || (ctx.settings.s.roomsGrid ? "grid" : "list");
+  const mode = phoneRoomsView(ctx.settings.s);
   const grid = mode !== "list";
   const list = h("div", { class: `hp-ph-rooms ${grid ? "grid" : ""} ${mode === "compact" ? "compact" : ""}` });
   const view = (m, ic, label) => {
@@ -43,6 +57,12 @@ function roomList(ctx) {
       : mode === "compact"
         ? h("div", { class: "hp-card hp-ph-room mini", role: "button", tabindex: "0" }, ic, text, pres, power)
         : h("div", { class: "hp-card hp-ph-room", role: "button", tabindex: "0" }, ic, text, pres, power, icon("mdi:chevron-right", "hp-ph-chev"));
+    // Room pictures (A202): like the tablet's room cards, behind one or two rooms per line.
+    const pic = mode !== "compact" && ctx.settings.s.roomPics ? cardPicture(a.picture) : null;
+    if (pic) {
+      row.classList.add("pic");
+      row.style.setProperty("--hp-room-pic", `url(${JSON.stringify(pic)})`);
+    }
     let stats;
     power.addEventListener("pointerdown", (e) => e.stopPropagation());
     power.addEventListener("click", (e) => {
@@ -53,6 +73,7 @@ function roomList(ctx) {
     row.update = () => {
       stats = roomStats(ctx, a);
       row.classList.toggle("lit", stats.lightsOn > 0);
+      row.classList.toggle("idle", !stats.on);
       power.hidden = !stats.lights.length;
       const txt = [onText(stats), roomTemp(ctx, a)].filter(Boolean).join(" · ");
       if (sub.textContent !== txt) sub.textContent = txt;

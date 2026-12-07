@@ -162,11 +162,17 @@ export function xmasIntroDue(now = new Date()) {
   return m === 10 || m === 11 || (m === 0 && now.getDate() <= 7);
 }
 
+// No window icon from the name any more (A220, #152): "Deko light window" is string lights in a window, not a window.
 const ICONS = [[/baum|tree/i, "mdi:pine-tree"], [/schneemann|snowman/i, "mdi:snowman"], [/stern|star/i, "mdi:star-outline"],
-  [/aufblas|inflatable|gebl(ä|ae)se|blower/i, "mdi:balloon"], [/fenster|window/i, "mdi:window-closed-variant"], [/rentier|reindeer/i, "mdi:deer"]];
-function xmasIcon(hass, id) {
+  [/aufblas|inflatable|gebl(ä|ae)se|blower/i, "mdi:balloon"], [/rentier|reindeer/i, "mdi:deer"]];
+/** The line under a Christmas light (A220): its room, and the power while it is on; without a room just the power. */
+export const xmasSub = (room, power) => [room || null, power || null].filter(Boolean).join(" · ");
+
+export function xmasIcon(hass, id) {
   const st = hass.states[id];
   if (st?.attributes.icon) return st.attributes.icon;
+  // The icon set on the entity in Home Assistant comes before a guess from the name.
+  if (hass.entities?.[id]?.icon) return hass.entities[id].icon;
   const name = `${st?.attributes.friendly_name || ""} ${id}`;
   return ICONS.find(([re]) => re.test(name))?.[1] || (domainOf(id) === "light" ? "mdi:string-lights" : "mdi:power-socket-de");
 }
@@ -215,7 +221,7 @@ function tree() {
 export function openChristmas(ctx) {
   const prefs = () => xmasPrefs(ctx.settings.s);
   const ids = () => xmasDevices(ctx.hass, prefs());
-  const sheet = openSheet(ctx, { title: t("xm_title"), subtitle: t("xm_sub"), cls: "appliance xmas" });
+  const sheet = openSheet(ctx, { title: t("xm_title"), subtitle: t("xm_sub"), cls: "appliance xmas", duo: { page: true, hero: ".hp-xm-hero > .hp-xm-dial" } });
 
   const rg = ring("hp-app-ring hp-ov-ring");
   const drum = tree();
@@ -295,6 +301,7 @@ export function openChristmas(ctx) {
           tap();
         });
         const pw = powerOf(hs, id);
+        const roomOf = (x) => ctx.model?.areaById?.get(ctx.model.areaOf?.[x] || hs.devices?.[hs.entities?.[x]?.device_id]?.area_id)?.name || "";
         el.upd = (s) => {
           const st = s.states[id];
           const gone = !st || isUnavailable(st);
@@ -304,7 +311,8 @@ export function openChristmas(ctx) {
           el.classList.toggle("na", gone);
           na.hidden = !gone;
           el.setAttribute("aria-pressed", String(on));
-          subEl.textContent = gone ? t("xm_unreachable") : [on ? t("on") : t("off"), on && w != null && w >= 0.5 ? `${formatNumber(s, w, 0)} W` : null].filter(Boolean).join(" · ");
+          // The room below the name (A220); on or off show in the tile's colour already.
+          subEl.textContent = gone ? t("xm_unreachable") : xmasSub(roomOf(id), on && w != null && w >= 0.5 ? `${formatNumber(s, w, 0)} W` : null);
           el.style.order = gone ? 1 : 0;
           el.w = on ? w : null;
         };

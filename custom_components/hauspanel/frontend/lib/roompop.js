@@ -1,7 +1,8 @@
 // Room popup: a glowing card with the temperature ring on top, big control tiles (light, shades, music, switches),
 // the room's own devices, scenes, and closed sections with every lamp, shade, switch and player.
 import { h, icon, domainOf, slider, toggleSwitch, lightColor, entityName } from "./util.js";
-import { isOn, roomPresence, dedupeGroups, countedLights, trackedOf, tooHot } from "./model.js";
+import { isOn, roomPresence, dedupeGroups, countedLights, trackedOf, tooHot, hideMatcher } from "./model.js";
+import { roomDoors, doorsOpen } from "./doors.js";
 import { entityIcon, tapAction, isShade, canAskBeforeSwitch, confirmFirst } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { sortable } from "./drag.js";
@@ -82,6 +83,10 @@ export function openRoomPopup(ctx, areaId) {
   // in the popup once (#95).
   const inRoom = new Set(area.all);
   const windows = windowsOf(hass, (id) => inRoom.has(id)).map((w) => w.id);
+  // Door contacts next to the windows (A205): not a gate's, not hidden in the room or by a rule.
+  const hideRule = hideMatcher(hass, ctx.settings.s.hide);
+  const roomHide = new Set(ctx.settings.cont(`room:${areaId}`).hidden || []);
+  const doors = roomDoors(hass, area.all, (id) => !hideRule(id) && !roomHide.has(id));
   // Presence (or motion) in the room: shown only for people who switched it on (a personal choice).
   const showPresence = !!ctx.prefs?.roomMotion;
   const humidity = area.humidity;
@@ -94,7 +99,7 @@ export function openRoomPopup(ctx, areaId) {
     const dn = (d?.name_by_user || d?.name || "").replace(new RegExp(`^${area.name}\\s*`, "i"), "").trim();
     return dn || n;
   };
-  const sheet = openSheet(ctx, { title: area.name, subtitle: area.floor?.name || "", cls: "appliance roompop" });
+  const sheet = openSheet(ctx, { title: area.name, subtitle: area.floor?.name || "", cls: "appliance roompop", duo: { page: true, cols: true, hero: ".hp-rp-hero2:not(.noring) > .hp-rp-dial" } });
   const updaters = [];
 
   // ---- hero: a temperature ring (target as arc, room temperature as a dot), glowing warm while heating
@@ -555,6 +560,9 @@ export function openRoomPopup(ctx, areaId) {
   const paired = [...ctlGrid.children].filter((el) => !el.classList.contains("fixed"));
   ctlGrid.classList.toggle("odd", paired.length % 2 === 1);
   if (paired.length % 2 === 1) paired[paired.length - 1].classList.add("wide");
+  // With two columns on the iPhone Duo (A200) the tiles sit side by side; a last one without a partner still runs across.
+  const allTiles = [...ctlGrid.children];
+  if (allTiles.length % 2 === 1) allTiles[allTiles.length - 1].classList.add("solo");
   // Sections that have a tile lose their own header: the tile's ⋯ opens them.
   const tiled = new Set([...ctlGrid.children].map((el) => el.dataset.sec));
   for (const sec of sections) if (tiled.has(sec.key)) sec.el.classList.add("headless");
@@ -606,6 +614,12 @@ export function openRoomPopup(ctx, areaId) {
     }
     const lit = lights.filter((id) => isOn(hs.states[id]));
     hero.style.setProperty("--glow", lit.length ? lightColor(hs.states[lit[0]]) || "#ffc46e" : "rgba(120,140,220,.5)");
+    const doorFact = (st) => {
+      const open = doorsOpen(st, doors);
+      const txt = open ? t("th_n_open", { n: open }) : t(doors.length === 1 ? "rp_door_closed" : "rp_doors_closed");
+      return h("div", { class: `hp-rp-fact ${open ? "warn" : ""}` }, icon(open ? "mdi:door-open" : "mdi:door-closed"),
+        h("div", {}, h("b", {}, txt), h("small", {}, t("th_doors"))));
+    };
     const ajar = windows.map((id) => windowState(hs, id)).filter(windowAjar);
     const openWin = ajar.length;
     const tiltWin = ajar.filter((w) => w === "tilted").length;
@@ -616,6 +630,7 @@ export function openRoomPopup(ctx, areaId) {
     pills.replaceChildren(...(windows.length ? [h("div", { class: `hp-rp-fact ${openWin ? "warn" : ""} ${openWin && tiltWin === openWin ? "tilt" : ""}` },
       icon(windowIcon(!openWin ? "closed" : tiltWin === openWin ? "tilted" : "open")),
       h("div", {}, h("b", {}, winTxt), h("small", {}, t("th_windows"))))] : []),
+      ...(doors.length ? [doorFact(hs)] : []),
       ...(motionFact(hs) ? [motionFact(hs)] : []));
     // A room without temperature, humidity or heating (a utility room) skips the top card.
     hero.hidden = tv == null && hv == null && !climate && !pills.childElementCount && !powerBox;

@@ -36,6 +36,7 @@ export function diagnosticsText(info) {
     `Settings: ${info.personal ? "own (personal)" : "shared"}`,
     `Language: ${info.language}`,
     `Device: ${info.device}, ${info.size}`,
+    ...(info.insets ? [`Safe area: top ${info.insets.t}, right ${info.insets.r}, bottom ${info.insets.b}, left ${info.insets.l} px, side status bar: ${info.rail || "none"}`] : []),
     `Rooms: ${info.rooms}, entities without a room: ${info.unassigned}`,
   ].join("\n");
 }
@@ -58,6 +59,8 @@ export async function diagnosticsInfo(ctx) {
     language: `${ctx.hass.language || "?"} (panel: ${currentLang()})`,
     device: deviceText(navigator.userAgent, navigator.maxTouchPoints > 1),
     size: `${window.innerWidth}×${window.innerHeight}${window.devicePixelRatio > 1 ? ` @${Math.round(window.devicePixelRatio * 10) / 10}x` : ""}`,
+    insets: ctx.insets || null,
+    rail: ctx.railSide || null,
     rooms: ctx.model?.areas?.length ?? 0,
     unassigned: ctx.model?.unassigned?.all?.length ?? 0,
   };

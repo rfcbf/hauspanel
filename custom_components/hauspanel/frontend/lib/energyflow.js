@@ -143,20 +143,20 @@ export function openEnergyFlow(ctx, rate) {
   })).filter((d) => d.power);
   const list = h("div", { class: "hp-ef-list" });
 
-  const sheet = openSheet(ctx, { title: t("energy"), cls: "appliance energyflow" });
-  const page = h("button", { class: "hp-btn ghost" }, icon("mdi:chart-bar"), h("span", {}, t("open_energy_page")));
-  page.addEventListener("click", () => { sheet.close(); ctx.goTab("energy"); });
-  // The solar node opens the solar popup; wallboxes get a button.
+  // The buttons at the bottom: solar, each wallbox (named after its device when there are several) and the
+  // energy page. On an iPhone Duo they sit in the head as round buttons instead (A201), so the flow with its
+  // numbers fits the window below the status bar.
+  const links = [
+    hasSun ? ["mdi:solar-power-variant", t("solar"), () => openSolar(ctx)] : null,
+    ...wallboxes(hass).map((k) => ["mdi:ev-station", wallboxLabel(hass, k), () => openWallbox(ctx, k)]),
+    ["mdi:chart-bar", t("open_energy_page"), () => { sheet.close(); ctx.goTab("energy"); }],
+  ].filter(Boolean);
+  const footBtns = links.map(([ic, label, go]) => h("button", { class: "hp-btn ghost", onclick: go }, icon(ic), h("span", {}, label)));
+  const headBtns = links.map(([ic, label, go]) => h("button", { class: "hp-round ghost rail-only", "aria-label": label, title: label, onclick: go }, icon(ic)));
+  const sheet = openSheet(ctx, { title: t("energy"), cls: "appliance energyflow", actions: headBtns });
+  // The solar node opens the solar popup too.
   nSolar?.ic.addEventListener("click", () => openSolar(ctx));
-  const solB = hasSun ? h("button", { class: "hp-btn ghost" }, icon("mdi:solar-power-variant"), h("span", {}, t("solar"))) : null;
-  solB?.addEventListener("click", () => openSolar(ctx));
-  // With more than one wallbox each gets its own button, named after its device.
-  const wbBtns = wallboxes(hass).map((k) => {
-    const b = h("button", { class: "hp-btn ghost" }, icon("mdi:ev-station"), h("span", {}, wallboxLabel(hass, k)));
-    b.addEventListener("click", () => openWallbox(ctx, k));
-    return b;
-  });
-  sheet.body.append(stage, stats, h("div", { class: "hp-label hp-ef-label" }, t("using_now")), list, h("div", { class: "hp-sheet-actions hp-app-foot" }, ...[solB, ...wbBtns, page].filter(Boolean)));
+  sheet.body.append(stage, stats, h("div", { class: "hp-label hp-ef-label" }, t("using_now")), list, h("div", { class: "hp-sheet-actions hp-app-foot" }, footBtns));
 
   const update = (hs) => {
     flow.update(hs);

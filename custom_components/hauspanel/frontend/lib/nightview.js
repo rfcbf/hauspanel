@@ -4,7 +4,7 @@ import { h, icon, formatTime, formatDate, domainOf, entityName } from "./util.js
 import { t } from "./i18n.js";
 import { liveVideo, snapshotUrl, trackAspect, openCameraFull } from "./camera.js";
 import { statusItems, cameraList, isAlert, secLabel, secIcon } from "./securityview.js";
-import { saverLayout } from "./screensaver.js";
+import { saverLayout, nightWindow } from "./screensaver.js";
 import { stateText } from "./domains.js";
 
 /** How long Home stays after a tap before the night view comes back (seconds without a touch). */
@@ -19,25 +19,11 @@ const toMin = (v) => {
 };
 
 /**
- * Whether it is night for this screen: by the sun (sun.sun below the horizon, without it 22:00 to 6:00)
- * or between two times of day (also across midnight, like 22:00 to 6:00).
+ * Whether it is night for this screen: by the sun (sun.sun below the horizon, without it 22:00 to 6:00),
+ * between two times of day (also across midnight, like 22:00 to 6:00) or while a switch is on.
  */
-export function nightNow(dev, hass, now = new Date()) {
-  // A switch or helper in Home Assistant: night while it is on; unavailable or missing counts as day.
-  if (dev?.nightWhen === "entity") return hass?.states?.[dev.nightEntity]?.state === "on";
-  if ((dev?.nightWhen || "sun") === "time") {
-    const from = toMin(dev.nightFrom ?? "22:00");
-    const to = toMin(dev.nightTo ?? "06:00");
-    if (from == null || to == null || from === to) return false;
-    const m = now.getHours() * 60 + now.getMinutes();
-    return from < to ? m >= from && m < to : m >= from || m < to;
-  }
-  const s = hass?.states?.["sun.sun"]?.state;
-  if (s === "below_horizon") return true;
-  if (s === "above_horizon") return false;
-  const hr = now.getHours();
-  return hr >= 22 || hr < 6;
-}
+export const nightNow = (dev, hass, now = new Date()) =>
+  nightWindow({ when: dev?.nightWhen, entity: dev?.nightEntity, from: dev?.nightFrom, to: dev?.nightTo }, hass, now);
 
 /** Entities that can switch the night view: they report on and off. */
 export const NIGHT_ENTITY_DOMAINS = ["input_boolean", "switch", "binary_sensor"];

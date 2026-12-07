@@ -29,6 +29,24 @@ export function vacuumFor(hass, entityId) {
   return Object.values(hass.entities).find((e) => e.device_id === dev && e.entity_id.startsWith("vacuum."))?.entity_id || null;
 }
 
+/** vacuum.clean_area (A216, #145): Home Assistant cleans by area once a robot's segments are mapped to areas. */
+export const CLEAN_AREA = 16384;
+
+/**
+ * The areas this robot can clean on its own, in the order of Home Assistant's areas: [{ id, name }]. From the
+ * entity's registry options (vacuum.area_mapping, area → segments); without the feature or a mapping none.
+ */
+export function cleanAreas(hass, st, options) {
+  if (!((st?.attributes?.supported_features || 0) & CLEAN_AREA)) return [];
+  const map = options?.vacuum?.area_mapping;
+  if (!map || typeof map !== "object") return [];
+  return Object.values(hass?.areas || {}).filter((a) => Array.isArray(map[a.area_id]) && map[a.area_id].length)
+    .map((a) => ({ id: a.area_id, name: a.name }));
+}
+
+/** The picked areas in the order they were tapped, without ones that are gone. */
+export const pickedAreas = (picked, areas) => picked.filter((id) => areas.some((a) => a.id === id));
+
 const PHASE = { cleaning: "run", returning: "home", paused: "pause", docked: "dock", idle: "idle", error: "error" };
 
 export function openVacuum(ctx, entityId) {
@@ -87,7 +105,36 @@ export function openVacuum(ctx, entityId) {
   home.addEventListener("click", () => call("return_to_base"));
   dust?.addEventListener("click", () => ctx.hass.callService("button", "press", { entity_id: s.dust }));
   const foot = h("div", { class: "hp-sheet-actions hp-app-foot hp-pr-foot" }, main, home, ...(dust ? [dust] : []), moreButton(ctx, sheet, entityId, openMoreInfo));
-  sheet.body.append(hero, stats, fanList.length ? fans : "", wear.length ? wearBox : "", hints, foot);
+  // Rooms to clean (A216): chips for the mapped areas, tapped in the order they are cleaned, then "Clean selected".
+  const roomBox = h("div", { class: "hp-vac-rooms", hidden: true });
+  let areas = [];
+  let picked = [];
+  const goBtn = btn("mdi:broom", t("vac_clean_picked"), "primary");
+  goBtn.addEventListener("click", () => {
+    const ids = pickedAreas(picked, areas);
+    if (!ids.length) return;
+    ctx.hass.callService("vacuum", "clean_area", { entity_id: entityId, cleaning_area_id: ids });
+    picked = [];
+    drawRooms();
+  });
+  const drawRooms = () => {
+    const busy = ["cleaning", "returning"].includes(ctx.hass.states[entityId]?.state);
+    roomBox.hidden = !areas.length;
+    const chips = areas.map((a) => {
+      const n = picked.indexOf(a.id);
+      const c = h("button", { class: `hp-chip ${n >= 0 ? "active" : ""}`, disabled: busy }, n >= 0 ? h("b", {}, String(n + 1)) : icon("mdi:texture-box"), a.name);
+      c.addEventListener("click", () => { picked = n >= 0 ? picked.filter((x) => x !== a.id) : [...picked, a.id]; drawRooms(); });
+      return c;
+    });
+    goBtn.disabled = busy || !picked.length;
+    roomBox.replaceChildren(h("div", { class: "hp-label" }, t("rooms")), h("div", { class: "hp-modes hp-pk-chips" }, ...chips), goBtn);
+  };
+  if (st.attributes.supported_features & CLEAN_AREA) {
+    ctx.hass.callWS({ type: "config/entity_registry/get", entity_id: entityId })
+      .then((e) => { areas = cleanAreas(ctx.hass, ctx.hass.states[entityId], e?.options); drawRooms(); })
+      .catch(() => {});
+  }
+  sheet.body.append(hero, stats, roomBox, fanList.length ? fans : "", wear.length ? wearBox : "", hints, foot);
 
   const update = (hs) => {
     const v = hs.states[entityId];
@@ -125,6 +172,7 @@ export function openVacuum(ctx, entityId) {
     main.querySelector("ha-icon").icon = ic;
     main.querySelector("span").textContent = phase === "run" ? t("vac_pause") : phase === "pause" ? t("vac_resume") : t("vac_start");
     home.hidden = phase === "dock";
+    if (areas.length) drawRooms();
   };
   update(hass);
   sheet.updaters.push(update);
