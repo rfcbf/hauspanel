@@ -510,6 +510,10 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 .hp-nav-item .hp-nav-ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--hp-glass); flex: none; }
 .hp-nav-item .hp-nav-ic ha-icon { --mdc-icon-size: 15px; }
 .hp-nav-item span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Fork da casa: o olho que esconde um cômodo, no modo de edição, e o botão dos escondidos. */
+.hp-nav-item .hp-nav-hide { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--hp-red); color: #fff; cursor: pointer; }
+.hp-nav-item .hp-nav-hide ha-icon { --mdc-icon-size: 15px; }
+.hp-nav-hidden { margin-top: 8px; align-self: flex-start; flex: none; }
 .hp-nav-item b { min-width: 18px; height: 18px; border-radius: 9px; font-size: 11px; font-weight: 600; display: grid; place-items: center; background: var(--hp-accent); color: var(--hp-acc-text); padding: 0 5px; }
 .hp-nav-item.active { background: var(--hp-active); color: var(--hp-active-text); opacity: 1; }
 .hp-nav-item.active .hp-nav-ic { background: color-mix(in srgb, var(--hp-active-text) 8%, transparent); }

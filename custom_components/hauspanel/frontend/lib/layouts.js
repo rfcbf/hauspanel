@@ -1564,10 +1564,30 @@ export function roomNav(ctx, selected, { overview: withOverview = false, allRoom
     if (head) nav.append(head);
     for (const a of g.rooms) {
       const s = roomStats(ctx, a);
-      nav.append(item(a.id, a.name || t("other"), a.icon || "mdi:texture-box", s.on, () => ctx.openRoom(a.id)));
+      const b = item(a.id, a.name || t("other"), a.icon || "mdi:texture-box", s.on, () => ctx.openRoom(a.id));
+      // Fork da casa: no modo de edição, o olho esconde o cômodo do painel inteiro (lista "rooms").
+      if (ctx.editing) {
+        const eye = h("i", { class: "hp-nav-hide", role: "button", tabindex: "0", title: t("hide_room"), "aria-label": t("hide_room") }, icon("mdi:eye-off-outline"));
+        eye.addEventListener("pointerdown", (e) => e.stopPropagation());
+        eye.addEventListener("click", (e) => { e.stopPropagation(); ctx.hideItem("rooms", a.id); });
+        b.append(eye);
+      }
+      nav.append(b);
+    }
+  }
+  if (ctx.editing) {
+    const hidden = hiddenRooms(ctx);
+    if (hidden.length) {
+      nav.append(h("button", { class: "hp-chip hp-nav-hidden", onclick: () => ctx.openHidden("rooms", hidden, t("rooms")) },
+        icon("mdi:eye-off-outline"), t("hidden_rooms_n", { n: hidden.length })));
     }
   }
   return nav;
+}
+
+/** Fork da casa: os cômodos escondidos que ainda existem (o "Outros" conta como "_other"). */
+export function hiddenRooms(ctx) {
+  return (ctx.settings.cont("rooms").hidden || []).filter((id) => id === "_other" || ctx.model.areaById.get(id));
 }
 
 /** Tiles grouped by room, for Media, Security, Scenes and own pages. */

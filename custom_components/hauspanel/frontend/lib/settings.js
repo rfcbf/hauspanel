@@ -1077,6 +1077,12 @@ export function openSettings(ctx) {
         // Hue rooms and zones as lights of their own; only where Hue has some.
         Object.values(ctx.hass.states).some((st) => st.attributes?.is_hue_group === true)
           ? row(t("hue_groups"), toggleSwitch(!!s.hueGroups, () => { S.update((x) => { x.hueGroups = !x.hueGroups; }); draw(); }), t("hue_groups_hint")) : null,
+        // Fork da casa: os cômodos escondidos (pelo olho, no modo de edição da aba Cômodos) voltam por aqui.
+        (() => {
+          const hidden = (s.containers?.rooms?.hidden || []).filter((id) => id === "_other" || ctx.model.areaById.get(id));
+          return hidden.length ? row(t("hidden_items"), h("button", { class: "hp-chip", onclick: () => ctx.openHidden("rooms", hidden, t("rooms")) },
+            icon("mdi:eye-off-outline"), t("hidden_rooms_n", { n: hidden.length }))) : null;
+        })(),
         // What a tap on a room opens, as two clear choices (holding opens the other one).
         row(t("rp_tap"), h("div", { class: "hp-seg" }, [[true, "rp_tap_glance"], [false, "rp_tap_page"]].map(([v, l]) => {
           const b = h("button", { class: (s.roomPopup !== false) === v ? "active" : "" }, t(l));
