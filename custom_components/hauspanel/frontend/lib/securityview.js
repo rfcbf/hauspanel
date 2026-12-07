@@ -4,7 +4,7 @@ import { isOn, hideMatcher, securityLabelHidden } from "./model.js";
 import { windowState, windowAjar, windowIcon, windowText, isWindowSensor } from "./windows.js";
 import { entityIcon, stateText, tapAction, linkedCover, HAZARD, hazardInfo } from "./domains.js";
 import { openSheet } from "./dialogs.js";
-import { liveVideo, snapshotUrl, trackAspect, openCameraFull } from "./camera.js";
+import { liveVideo, snapshotUrl, trackAspect, openCameraFull, gridStream } from "./camera.js";
 import { sortable } from "./drag.js";
 import { t } from "./i18n.js";
 
@@ -603,7 +603,7 @@ export function cameraCard(ctx, id) {
   el.addEventListener("click", () => !ctx.editing && openCameraFull(ctx, id, cameraList(ctx).items));
   const st0 = ctx.hass.states[id];
   if (st0 && st0.state !== "unavailable") {
-    player = liveVideo(ctx, id);
+    player = liveVideo(ctx, gridStream(ctx.hass, id));
     view.append(player);
     // The red dot pulses only while pictures really arrive (the player marks itself "playing" then);
     // while it connects, or when the stream stalls, the dot is grey.

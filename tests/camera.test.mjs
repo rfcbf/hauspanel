@@ -223,3 +223,19 @@ test("fork da casa: câmeras ligadas e o lugar são de cada tela, com o painel c
   assert.deepEqual(camSetup({ s: { side: {} }, device: { camPlace: "x" } }), { on: false, place: "side" });
   assert.deepEqual(camSetup(undefined), { on: false, place: "side" });
 });
+
+test("fork da casa: a grade usa o canal médio do mesmo aparelho quando está ligado", async () => {
+  const { gridStream } = await import(`${LIB}camera.js`);
+  const hass = {
+    entities: {
+      "camera.a_high": { device_id: "d1" }, "camera.a_medium_resolution_channel": { device_id: "d1" },
+      "camera.b_high": { device_id: "d2" }, "camera.b_medium_resolution_channel": { device_id: "d2" },
+      "camera.c": {},
+    },
+    states: { "camera.a_high": { state: "idle" }, "camera.a_medium_resolution_channel": { state: "idle" },
+      "camera.b_high": { state: "idle" }, "camera.b_medium_resolution_channel": { state: "unavailable" } },
+  };
+  assert.equal(gridStream(hass, "camera.a_high"), "camera.a_medium_resolution_channel");
+  assert.equal(gridStream(hass, "camera.b_high"), "camera.b_high");
+  assert.equal(gridStream(hass, "camera.c"), "camera.c");
+});

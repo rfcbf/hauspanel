@@ -62,6 +62,20 @@ export function camLabel(hass, id, fallback = () => entityName(hass, id)) {
   return dev?.name_by_user || dev?.name || fallback();
 }
 
+/**
+ * Fork da casa: nas grades (Início, barra lateral, Segurança) várias câmeras tocam juntas. Oito vídeos
+ * de 2688×1512 pesam numa tela fraca (Echo Show) e cada um atrasa de um jeito. Quando o mesmo aparelho
+ * tem um canal de resolução média ligado (UniFi Protect: "Medium resolution channel"), a grade usa esse;
+ * a tela cheia continua com o canal escolhido.
+ */
+export function gridStream(hass, id) {
+  const dev = hass.entities?.[id]?.device_id;
+  if (!dev) return id;
+  const sib = Object.keys(hass.entities).find((k) => k !== id && k.startsWith("camera.") && hass.entities[k].device_id === dev
+    && /medium_resolution/.test(k) && hass.states[k] && hass.states[k].state !== "unavailable");
+  return sib || id;
+}
+
 export function snapshotUrl(st, now = Date.now()) {
   const pic = st?.attributes.entity_picture;
   if (!pic) return "";
