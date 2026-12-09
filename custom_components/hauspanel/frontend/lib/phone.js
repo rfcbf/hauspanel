@@ -1,9 +1,11 @@
 // iPhone layout: a fixed tab bar at the bottom, a top bar with a back button, and a stack of screens
 // (Home → room, Rooms → room). Swiping in from the left edge goes back too.
 import { h, icon, bindTapHold } from "./util.js";
-import { renderHome, renderPage, roomView, roomStats, roomTemp, onText, switchRoom, roomsByFloor, floorHeading } from "./layouts.js";
+import { switchLights } from "./switching.js";
+import { isOn } from "./model.js";
+import { renderHome, renderPage, roomView, roomStats, roomTemp, onText, switchRoom, roomsByFloor, floorHeading, presenceBadge, setPresence } from "./layouts.js";
 import { t } from "./i18n.js";
-import { roomPresence, trackedOf, cardPicture } from "./model.js";
+import { roomPresence, trackedOf, camerasOf, presenceSkip, cardPicture } from "./model.js";
 
 /** Phones: the smaller side of the screen is under 500 px (iPhone in portrait and landscape). */
 export const isPhoneScreen = () => Math.min(window.innerWidth, window.innerHeight) < 500;
@@ -50,7 +52,7 @@ function roomList(ctx) {
     const nameEl = h("b", { lang: ctx.hass.locale?.language || ctx.hass.language || "de" }, a.name || t("other"));
     const text = h("div", { class: "hp-ph-room-text" }, nameEl, sub);
     // Someone in the room, for people who switched it on (presence sensors; motion only without one).
-    const pres = h("span", { class: "hp-presence", hidden: true, title: t("rp_motion_now") }, icon("mdi:account"));
+    const pres = presenceBadge();
     fitName(nameEl);
     const row = mode === "grid"
       ? h("div", { class: "hp-card hp-ph-room small", role: "button", tabindex: "0" }, h("div", { class: "hp-ph-room-top" }, ic, pres, power), text)
@@ -77,7 +79,7 @@ function roomList(ctx) {
       power.hidden = !stats.lights.length;
       const txt = [onText(stats), roomTemp(ctx, a)].filter(Boolean).join(" · ");
       if (sub.textContent !== txt) sub.textContent = txt;
-      pres.hidden = !(ctx.prefs?.roomMotion && roomPresence(ctx.hass, a, trackedOf(ctx))?.on);
+      setPresence(pres, ctx.prefs?.roomMotion ? roomPresence(ctx.hass, a, trackedOf(ctx), camerasOf(ctx), presenceSkip(ctx, a.id)) : null);
     };
     row.update();
     ctx.live.push(row);
@@ -85,6 +87,65 @@ function roomList(ctx) {
   }
   if (!list.children.length) return h("div", { class: "hp-empty" }, t("no_rooms"));
   return h("div", {}, switcher, list);
+}
+
+/** What the band beside the side status bar shows on the Rooms tab. Anything unknown: the floors. */
+export const bandMode = (dev = {}) => (["floors", "views", "off"].includes(dev.band) ? dev.band : "floors");
+
+/**
+ * Which floor you are looking at, from the distance of each heading to the top edge: the last one
+ * that has passed it. Scrolled to the very top, that is the first floor, which none has passed.
+ */
+export function floorAt(tops, edge = 28) {
+  let at = 0;
+  tops.forEach((v, i) => { if (v <= edge) at = i; });
+  return at;
+}
+
+const litLights = (ctx, hass) => ctx.roomList().flatMap((a) => roomStats(ctx, a).lights).filter((id) => isOn(hass.states[id]));
+
+/**
+ * The band beside the side status bar on the Rooms tab (A203). A chip per floor jumps to it and
+ * marks the one on screen; a chip for the lights that are on switches them off. The strip exists
+ * only where the status bar reserves the space, and only with more than one floor or a light on -
+ * an empty band would be worse than none.
+ */
+export function roomsBand(ctx, view) {
+  if (bandMode(ctx.settings?.device) !== "floors") return null;
+  const bar = h("div", { class: "hp-ph-floorbar" });
+  const groups = roomsByFloor(ctx);
+  const heads = [...view.querySelectorAll(".hp-ph-floor")];
+  // The headings only exist from two floors on, and then one per group.
+  if (heads.length === groups.length && groups.length > 1) {
+    const chips = groups.map((g, i) => {
+      const b = h("button", { class: "hp-ph-fchip" }, g.floor ? g.floor.name : t("no_floor"));
+      b.addEventListener("click", () => heads[i].scrollIntoView({ behavior: "smooth", block: "start" }));
+      bar.append(b);
+      return b;
+    });
+    const spy = () => {
+      const top = view.getBoundingClientRect().top;
+      const at = floorAt(heads.map((hd) => hd.getBoundingClientRect().top - top));
+      chips.forEach((c, i) => c.classList.toggle("active", i === at));
+    };
+    spy();
+    // The list is thrown away and built again on every draw, and the listener goes with it.
+    view.addEventListener("scroll", spy, { passive: true });
+  }
+  const lit = h("button", { class: "hp-ph-lit" }, icon("mdi:lightbulb-group"), h("b", {}));
+  lit.addEventListener("click", () => { if (!ctx.editing) switchLights(ctx, litLights(ctx, ctx.hass), false); });
+  lit.update = (hass = ctx.hass) => {
+    const n = litLights(ctx, hass).length;
+    lit.hidden = !n;
+    lit.lastChild.textContent = String(n);
+    const label = `${t("lights_on", { n })} · ${t("all_lights_off")}`;
+    lit.title = label;
+    lit.setAttribute("aria-label", label);
+  };
+  lit.update();
+  ctx.live.push(lit);
+  bar.append(lit);
+  return bar.children.length > 1 || !lit.hidden ? bar : null;
 }
 
 /**

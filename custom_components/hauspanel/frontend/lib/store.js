@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS = {
   },
   header: { date: true, weather: true, agenda: true, persons: true },
   todayCard: true,
+  onNow: true, // the "On now" block on the Home screen
   side: { weather: true, agenda: true, status: true, rooms: false }, // left panel of the Sidebar layout
   // Hidden everywhere in HausPanel: single entities, device types, integrations and text rules.
   hide: { entities: [], domains: [], platforms: [], patterns: [] },
@@ -30,7 +31,7 @@ export const DEFAULT_SETTINGS = {
  * the Security page shows, doorbell, baby monitor, calendars and weather … Copying "the house" from
  * another panel takes these; looks, order and the Home screen stay as they are.
  */
-export const HOUSE_KEYS = ["hide", "secAllow", "doorbell", "baby", "calendars", "calColors", "todayMax", "onNowMax", "airLimits", "todos", "camControl", "headerPersons", "fuel", "links", "todoDone", "hueGroups", "weather", "meters", "maintIgnore", "nightCheck", "wasteDone", "wasteMark", "wasteAlways", "appliancesAlways", "homeBlocks", "poolPick", "sceneConfirm", "energyPick", "gridMerge", "notices", "modes", "leaveSkip", "leaveAdd", "uncounted", "tapToggle", "confirmSwitch", "windowHeat", "airHint", "hazardHint", "haNotes", "editLock", "editPin", "xmas", "plugPick", "powerDevices", "roomPower", "roomPowerEnergy", "weatherTemp", "roomClimate", "roomPics", "personMap", "personTravel", "adminRules"];
+export const HOUSE_KEYS = ["hide", "secAllow", "doorbell", "baby", "calendars", "calColors", "todayMax", "onNow", "onNowMax", "airLimits", "todos", "camControl", "headerPersons", "fuel", "links", "todoDone", "hueGroups", "weather", "meters", "maintIgnore", "nightCheck", "wasteDone", "wasteMark", "wasteAlways", "appliancesAlways", "homeBlocks", "poolPick", "sceneConfirm", "energyPick", "gridMerge", "notices", "modes", "leaveSkip", "leaveAdd", "uncounted", "tapToggle", "confirmSwitch", "windowHeat", "airHint", "hazardHint", "haNotes", "editLock", "editPin", "xmas", "plugPick", "powerDevices", "roomPower", "roomPowerEnergy", "weatherTemp", "roomClimate", "roomPics", "personMap", "personTravel", "adminRules"];
 const houseContainer = (k) => k.startsWith("security:");
 
 /** The settings after taking `from` (another panel's) into `to`: "house" or "all". Neither is changed. */
@@ -59,6 +60,7 @@ export const DEFAULT_DEVICE = {
   hideSidebar: false,
   camsPerPage: 6, // Security layout
   popupCols: "auto", // two-column popups: auto = only with the status bar on the side (iPhone Duo), on, off
+  band: "floors", // the band beside the side status bar on Rooms: floors, views (the view switcher), off
 };
 
 const DEVICE_KEY = "hauspanel.device";

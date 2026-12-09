@@ -368,10 +368,17 @@ export function plugPickDialog(ctx, dev, current, done) {
 }
 
 /** What was hidden in a container, ready to come back with a tap. */
-export function hiddenDialog(ctx, container, hidden, label) {
+export function hiddenDialog(ctx, container, hidden, label, after) {
   const hass = ctx.hass;
   const sheet = openSheet(ctx, { title: t("hidden_items"), subtitle: label, cls: "small" });
   const list = h("div", { class: "hp-add-list" });
+  // The summary cards on Home are not entities: they carry their own name and icon.
+  const CARDS = {
+    "card:today": ["card_today", "mdi:calendar-today"],
+    "card:security": ["security", "mdi:shield-outline"],
+    "card:climate": ["climate", "mdi:thermometer"],
+    "card:media": ["tab_media", "mdi:music"],
+  };
   const draw = (keys) => {
     list.replaceChildren();
     // The hazard group is named after the sensors it holds (smoke, leak, gas or a mix).
@@ -380,14 +387,17 @@ export function hiddenDialog(ctx, container, hidden, label) {
       const st = hass.states[id];
       const name = container === "rooms" ? ctx.model.areaById.get(id)?.name || id
         : container === "dock" ? ctx.tabLabel(id)
+        : CARDS[id] ? t(CARDS[id][0])
         : id === "group:smoke" ? hz.label
         : entityName(hass, id);
       const ic = container === "rooms" ? ctx.model.areaById.get(id)?.icon || "mdi:texture-box"
         : container === "dock" ? ctx.tabIcon(id)
+        : CARDS[id] ? CARDS[id][1]
         : id === "group:smoke" ? hz.icon : entityIcon(hass, st);
       const row = h("button", { class: "hp-add-row" }, h("div", { class: "hp-tile-icon" }, icon(ic)), h("div", { class: "hp-add-text" }, name), icon("mdi:eye"));
       row.addEventListener("click", () => {
         ctx.settings.unhide(container, id);
+        after?.();
         keys = keys.filter((k) => k !== id);
         if (!keys.length) sheet.close();
         else draw(keys);

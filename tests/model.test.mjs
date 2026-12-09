@@ -1,6 +1,7 @@
 // Rooms: which device lands in which room, floors, hiding and the room temperature.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { LIB, fakeHass } from "./fake.mjs";
 
 const { buildModel, hideMatcher } = await import(LIB + "model.js");
@@ -154,6 +155,126 @@ test("presence: occupancy sensors count, a motion sensor in the same room is lef
   // Fork da casa: um sensor de presença fora do ar não tira os de movimento do cômodo.
   assert.deepEqual(roomPresence(hass, area(["binary_sensor.attic_presence", "binary_sensor.attic_motion"])).ids, ["binary_sensor.attic_motion"], "an unavailable presence sensor leaves motion in");
   assert.equal(roomPresence(hass, area([])), null, "no sensor, nothing to say");
+});
+
+test("A209: a room can say which sensors its badge listens to", async () => {
+  const { roomPresence, presenceSources } = await import(LIB + "model.js");
+  const hass = fakeHass({
+    devices: { gate: { id: "gate" }, street: { id: "street" } },
+    entities: {
+      "camera.gate": { device_id: "gate" },
+      "camera.street": { device_id: "street" },
+      "binary_sensor.gate_person_occupancy": { device_id: "gate" },
+      "binary_sensor.street_car_occupancy": { device_id: "street" },
+      "sensor.gate_temperature": { device_id: "gate" },
+    },
+    states: {
+      "binary_sensor.gate_person_occupancy": { state: "off", last_changed: "2026-12-08T15:00:00Z", attributes: { device_class: "occupancy" } },
+      "binary_sensor.street_car_occupancy": { state: "on", last_changed: "2026-12-08T15:30:00Z", attributes: { device_class: "occupancy" } },
+      "sensor.gate_temperature": { state: "4", attributes: {} },
+    },
+  });
+  const all = ["binary_sensor.gate_person_occupancy", "binary_sensor.street_car_occupancy", "sensor.gate_temperature"];
+  // Offered are the binary sensors that could mean presence, not everything in the room.
+  assert.deepEqual(presenceSources(hass, { all }), ["binary_sensor.gate_person_occupancy", "binary_sensor.street_car_occupancy"]);
+  // With everything counting, the car on the street switches the gate's room on.
+  const area = { id: "drive", all };
+  assert.equal(roomPresence(hass, area, undefined, undefined, undefined).on, true);
+  // Told to leave the street camera out, the room stays quiet - and still has a sensor to listen to.
+  const quiet = roomPresence(hass, area, undefined, undefined, new Set(["binary_sensor.street_car_occupancy"]));
+  assert.equal(quiet.on, false);
+  assert.deepEqual(quiet.ids, ["binary_sensor.gate_person_occupancy"]);
+  // Leaving out every sensor means the room says nothing at all, rather than falling back to them.
+  assert.equal(roomPresence(hass, area, undefined, undefined, new Set(all)), null);
+});
+
+test("A209: the room's own window carries both lists", () => {
+  const pop = readFileSync(new URL("../custom_components/hauspanel/frontend/lib/roompop.js", import.meta.url), "utf8");
+  // They sit in the window itself, not inside the power section - there they were out of reach.
+  const head = pop.slice(pop.indexOf("function openRoomEdit"), pop.indexOf("const pick = () => roomPowerDialog"));
+  assert.match(head, /const camIds = /);
+  assert.match(head, /const presIds = presenceSources\(ctx\.hass, area\);/);
+  assert.match(pop, /eyeList\(camBox, `room:\$\{areaId\}:cams`/);
+  assert.match(pop, /eyeList\(presBox, `room:\$\{areaId\}:pres`/);
+  // The list is one row per device (A210): a camera's six detections are one choice, not six.
+  assert.match(pop, /const presRows = byDevice\(presIds, "mdi:account-eye-outline"\);/);
+  assert.match(pop, /const key = ctx\.hass\.entities\?\.\[id\]\?\.device_id \|\| id;/);
+  // The device's own name, because a room's window cuts the room's name off every entity name.
+  assert.match(pop, /const name = dev\?\.name_by_user \|\| dev\?\.name \|\| entityName\(ctx\.hass, list\[0\]\);/);
+  // Switching a camera off takes all of its sensors out at once.
+  assert.match(pop, /for \(const id of r\.ids\) \{\n\s+if \(shown\) ctx\.settings\.hide\(container, id\);/);
+  // And it is only worth showing where there is something to choose between.
+  assert.match(pop, /presRows\.length > 1 \? \[h\("div", \{ class: "hp-label hp-ov-label" \}, t\("rp_motion"\)\)/);
+});
+
+test("A207: the badge says what the camera saw, and a person outranks a car", async () => {
+  const { detectKind, roomPresence } = await import(LIB + "model.js");
+  assert.equal(detectKind("binary_sensor.driveway_person_occupancy"), "person");
+  assert.equal(detectKind("binary_sensor.driveway_car_occupancy"), "car");
+  assert.equal(detectKind("binary_sensor.gate_dog_occupancy"), "animal");
+  assert.equal(detectKind("binary_sensor.garden_cat_occupancy"), "animal");
+  // "All" only says that something moved, so it names nothing.
+  assert.equal(detectKind("binary_sensor.gate_all_occupancy"), null);
+  assert.equal(detectKind("binary_sensor.hallway_presence"), null);
+
+  const hass = fakeHass({
+    devices: { cam1: { id: "cam1", name: "Driveway", area_id: "drive" }, pir1: { id: "pir1", name: "Hall sensor", area_id: "hall" } },
+    entities: {
+      "camera.driveway": { device_id: "cam1" },
+      "binary_sensor.driveway_car_occupancy": { device_id: "cam1" },
+      "binary_sensor.driveway_person_occupancy": { device_id: "cam1" },
+      "binary_sensor.driveway_dog_occupancy": { device_id: "cam1" },
+      "binary_sensor.driveway_all_occupancy": { device_id: "cam1" },
+      "binary_sensor.hall_presence": { device_id: "pir1" },
+    },
+    states: {
+      "binary_sensor.driveway_car_occupancy": { state: "on", last_changed: "2026-12-08T14:00:00Z", attributes: { device_class: "occupancy" } },
+      "binary_sensor.driveway_person_occupancy": { state: "off", last_changed: "2026-12-08T13:00:00Z", attributes: { device_class: "occupancy" } },
+      "binary_sensor.driveway_dog_occupancy": { state: "on", last_changed: "2026-12-08T14:00:00Z", attributes: { device_class: "occupancy" } },
+      "binary_sensor.driveway_all_occupancy": { state: "on", last_changed: "2026-12-08T14:00:00Z", attributes: { device_class: "occupancy" } },
+      "binary_sensor.hall_presence": { state: "on", last_changed: "2026-12-08T14:00:00Z", attributes: { device_class: "occupancy" } },
+    },
+  });
+  const drive = ["binary_sensor.driveway_car_occupancy", "binary_sensor.driveway_person_occupancy",
+    "binary_sensor.driveway_dog_occupancy", "binary_sensor.driveway_all_occupancy"];
+  // A car and a dog in the picture, nobody at the door: the badge is a car, not a person.
+  assert.equal(roomPresence(hass, { id: "drive", all: drive }).kind, "car");
+  // Once someone is there too, the person wins - that is what the room wants to say.
+  hass.states["binary_sensor.driveway_person_occupancy"].state = "on";
+  assert.equal(roomPresence(hass, { id: "drive", all: drive }).kind, "person");
+  // A presence sensor that is not a camera's means a person, as it always did.
+  assert.equal(roomPresence(hass, { id: "hall", all: ["binary_sensor.hall_presence"] }).kind, "person");
+  // Nothing on, nothing to say.
+  hass.states["binary_sensor.hall_presence"].state = "off";
+  assert.equal(roomPresence(hass, { id: "hall", all: ["binary_sensor.hall_presence"] }).kind, null);
+});
+
+test("A206: what a camera sees is not presence in the room that collects everything without an area", async () => {
+  const { roomPresence } = await import(LIB + "model.js");
+  const hass = fakeHass({
+    devices: { cam1: { id: "cam1", name: "Driveway" }, pir1: { id: "pir1", name: "Hallway sensor" } },
+    entities: {
+      "camera.driveway": { device_id: "cam1" },
+      "binary_sensor.driveway_car_occupancy": { device_id: "cam1" },
+      "binary_sensor.driveway_person_occupancy": { device_id: "cam1" },
+      "binary_sensor.hallway_presence": { device_id: "pir1" },
+    },
+    states: {
+      "binary_sensor.driveway_car_occupancy": { state: "on", last_changed: "2026-12-08T13:00:00Z", attributes: { device_class: "occupancy" } },
+      "binary_sensor.driveway_person_occupancy": { state: "on", last_changed: "2026-12-08T13:00:00Z", attributes: { device_class: "occupancy" } },
+      "binary_sensor.hallway_presence": { state: "off", last_changed: "2026-12-08T12:00:00Z", attributes: { device_class: "occupancy" } },
+    },
+  });
+  const cams = ["binary_sensor.driveway_car_occupancy", "binary_sensor.driveway_person_occupancy"];
+  // The collecting room is no place: a camera that belongs nowhere says nothing about being in a room.
+  assert.equal(roomPresence(hass, { id: "_other", all: cams }), null, "camera detections alone leave the collecting room silent");
+  const mixed = roomPresence(hass, { id: "_other", all: [...cams, "binary_sensor.hallway_presence"] });
+  assert.deepEqual(mixed.ids, ["binary_sensor.hallway_presence"], "a real sensor there still counts, the camera does not");
+  assert.equal(mixed.on, false, "and it decides alone: the car outside does not switch the room on");
+  // A camera that has a room is looking at that room, so there it counts as before.
+  const room = roomPresence(hass, { id: "driveway", all: cams });
+  assert.equal(room.on, true, "in a room of its own the camera keeps its say");
+  assert.equal(room.ids.length, 2);
 });
 
 test("Music Assistant: a player without a room joins its twin's room and stands for it there", () => {

@@ -40,11 +40,11 @@ import { startUpdateCheck, codeVersion } from "./lib/update.js";
 import { screensaver } from "./lib/screensaver.js";
 import { nightView } from "./lib/nightview.js";
 import { TimerClient } from "./lib/timers.js";
-import { renderPhone, isPhoneScreen, bindEdgeSwipe } from "./lib/phone.js";
+import { renderPhone, isPhoneScreen, bindEdgeSwipe, roomsBand } from "./lib/phone.js";
 import { renderSecurityPanel, securityBar, securityStatePill, securityPages, bindPageSwipe } from "./lib/securitypanel.js";
 import { openSettings, CARD_COLORS, ACCENTS, BACKGROUNDS } from "./lib/settings.js";
 import { guarded, showChangeButtons } from "./lib/editlock.js";
-import { setLanguage, t } from "./lib/i18n.js";
+import { setLanguage, t, setLangBase } from "./lib/i18n.js";
 import { maybeWelcome } from "./lib/welcome.js";
 import { maybeXmasIntro } from "./lib/christmas.js";
 import { loadPrefs } from "./lib/userprefs.js";
@@ -62,6 +62,14 @@ const BUILT_IN_TABS = {
 };
 
 const PERSON_COLORS = ["#f3b37a", "#f4d27a", "#c9c6d6", "#9fd3c7", "#f2a7b5", "#b9c8f0"];
+
+// The language files are loaded on demand. Bundled or not, this file's own address says
+// where they are, so the one dynamic import in the panel always points at something.
+setLangBase(new URL("./lib/lang/", import.meta.url).href);
+
+// The row each screen can give up to the band the side status bar reserves (iPhone Duo).
+// Security is not in here: its state is built in the head itself, because the page leaves it out.
+const BAND_ROW = { energy: ".hp-en-bar-top", rooms: ".hp-ph-views" };
 
 class HausPanelElement extends HTMLElement {
   constructor() {
@@ -424,8 +432,8 @@ class HausPanelElement extends HTMLElement {
     addDialog(this, { container, autoItems, domains, onPick: (id) => this.settings.add(container, id, autoItems) });
   }
 
-  openHidden(container, hidden, label) {
-    hiddenDialog(this, container, hidden, label);
+  openHidden(container, hidden, label, after) {
+    hiddenDialog(this, container, hidden, label, after);
   }
 
   prompt(title, value) {
@@ -720,7 +728,10 @@ class HausPanelElement extends HTMLElement {
     if (tab === "security" && !this.editing) {
       // Overview: status row and live cameras. Edit mode shows the rooms, to hide or add things.
       const side = { ...SIDE_DEFAULTS, ...(this.settings.s.side || {}) };
-      const status = !(this.layout === "sidebar" && !this.narrow && side.status);
+      // Next to the side status bar the head is 164 px tall whatever is in it, and on this screen
+      // that was a bar of 40 and nothing else. The state moves up there, so the cameras start a
+      // whole row higher; the view then leaves its own copy out (securityView, `status`).
+      const status = !(this.layout === "sidebar" && !this.narrow && side.status) && !(this.railSide && this.layout === "phone");
       return { groups: [], top: securityView(this, this._securitySummary(), { status }), title: t("tab_security"), label: t("security") };
     }
     if (tab === "security") {
@@ -813,6 +824,16 @@ class HausPanelElement extends HTMLElement {
       }
     }
     this._main.replaceChildren(view);
+    // Next to the side status bar the head is 164 px tall whatever stands in it, and the bar is 40.
+    // A screen with a slim row of its own gives it up to the band, and its content starts that much
+    // higher. The security screen does the same with its state, built in the head itself.
+    if (layout === "phone" && this.railSide && !this.editing && !this._header.querySelector(".hp-ph-band")) {
+      // Rooms builds its own (floors and what is lit); the setting "views" falls through to the
+      // switcher the page already has, which is hidden outside edit mode until the band shows it.
+      const row = (this.tab === "rooms" && roomsBand(this, view))
+        || (BAND_ROW[this.tab] && view.querySelector(BAND_ROW[this.tab]));
+      if (row) this._header.append(h("div", { class: "hp-ph-band" }, row));
+    }
     if (layout === "security" && !this.editing) { this._dock.hidden = false; this._dock.replaceChildren(securityBar(this, (i) => this.goSecurityPage(i))); }
     else this._renderDock(tabs);
     this._fab.replaceChildren(icon(this.editing ? "mdi:check" : "mdi:pencil-outline"), h("span", {}, this.editing ? t("done") : t("edit")));
@@ -953,8 +974,25 @@ class HausPanelElement extends HTMLElement {
     if (room) title = h("div", { class: "hp-ph-title" }, h("h1", {}, room.name || t("other")));
     else if (this.tab === "home") {
       title = h("div", { class: "hp-ph-title" }, h("div", { class: "hp-ph-home" }, s.header.date ? this._date : null, this._clock), this._persons);
-    } else title = h("div", { class: "hp-ph-title" }, h("h1", {}, this.tabLabel(this.tab)));
-    hdr.append(bar, title);
+    } else {
+      // The name of the screen goes into the bar itself. A line of its own for a single word cost
+      // nearly sixty pixels before anything of the screen showed - on a folding phone, which is
+      // wide but short, the head of the security screen ate a third of the display.
+      bar.insertBefore(h("h1", { class: "hp-ph-h1" }, this.tabLabel(this.tab)), bar.lastChild);
+      title = null;
+    }
+    // The band the side status bar reserves: on the security screen the state fills it instead of
+    // standing below it, where it pushed the cameras down by its own height plus the air around it.
+    if (!room && this.tab === "security" && this.railSide && !this.editing) {
+      const sum = this._securitySummary();
+      if (sum && this.openSecurityPopup) {
+        sum.setAttribute("role", "button");
+        sum.classList.add("tappable");
+        sum.addEventListener("click", () => this.openSecurityPopup());
+      }
+      if (sum) title = h("div", { class: "hp-ph-band" }, sum);
+    }
+    hdr.append(bar, ...(title ? [title] : []));
     if (this.editing) hdr.append(h("div", { class: "hp-edit-hint" }, t("edit_hint")));
     this._tick(true);
   }

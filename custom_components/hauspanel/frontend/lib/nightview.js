@@ -85,6 +85,7 @@ export function nightView(ctx, root) {
     const status = h("div", { class: "hp-nv-status" });
     const head = h("div", { class: "hp-nv-head" }, time, sub, status);
 
+    const stills = [];
     const { items } = cameraList(ctx);
     const modes = camModes(items, dev().nightCams || {});
     const big = items.filter((id) => modes[id] === "big");
@@ -96,7 +97,17 @@ export function nightView(ctx, root) {
     const bigBox = big.length ? h("div", { class: `hp-nv-big n${big.length}` }, big.map((id) => {
       const v = liveVideo(ctx, id);
       players.push(v);
-      const cam = h("div", { class: "hp-nv-cam", role: "button", tabindex: "0" }, v, h("span", { class: "hp-nv-live" }, "LIVE"), h("span", { class: "hp-nv-name" }, entityName(hass, id)));
+      // The last still stands behind the live picture, as on the security page. Starting a stream
+      // takes seconds, and a stream that has died takes longer: without this the night view is a
+      // black rectangle all that time, which is what makes it look as if nothing works.
+      const still = h("img", { class: "hp-nv-still", alt: "", src: snapshotUrl(hass.states[id]) || "" });
+      const cam = h("div", { class: "hp-nv-cam", role: "button", tabindex: "0" }, still, v,
+        h("span", { class: "hp-nv-live" }, "LIVE"), h("span", { class: "hp-nv-name" }, entityName(hass, id)));
+      // Hidden only while pictures really arrive; the player says so itself.
+      const seen = () => still.classList.toggle("gone", v.classList.contains("playing"));
+      new MutationObserver(seen).observe(v, { attributes: true, attributeFilter: ["class"] });
+      seen();
+      stills.push([id, still]);
       // A tap on a large camera opens it full screen, with its controls (#80), instead of bringing Home back.
       cam.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -152,7 +163,9 @@ export function nightView(ctx, root) {
         }));
       }
       players.forEach((p) => p.update?.(hs));
-      for (const [id, img] of smallImgs) {
+      // Both the small pictures and the stills behind the large ones: a still that is minutes old
+      // is worse than no still, and while a stream is down this is the only picture there is.
+      for (const [id, img] of [...smallImgs, ...stills]) {
         const u = snapshotUrl(hs.states[id]);
         if (u && img.getAttribute("src") !== u) img.src = u;
       }

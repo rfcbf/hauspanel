@@ -132,9 +132,57 @@ export async function streamElement() {
   return customElements.get("ha-camera-stream") ? document.createElement("ha-camera-stream") : null;
 }
 
-// Cameras whose normal stream gave no picture here (for example WebRTC through a tunnel): next time straight to MJPEG.
-const NEEDS_MJPEG = new Set();
+// Cameras whose normal stream gave no picture here (for example WebRTC through a tunnel): the next
+// try goes straight to MJPEG.
+const NEEDS_MJPEG = new Map(); // entity id -> when its normal stream last showed nothing
 const WATCHDOG_MS = 6000;
+
+/**
+ * How long a camera stays on MJPEG after its normal stream gave no picture. The reason is usually
+ * a passing one: Home Assistant was still starting, go2rtc had not picked the camera up yet, the
+ * network hiccuped. Nobody reloads the page on a wall tablet for days, so a note that never
+ * expired kept a camera on the slow path for good - and MJPEG is the path a reverse proxy cuts
+ * off after its read timeout. That is what made the cameras look dead most of the time.
+ */
+export const MJPEG_NOTE_MS = 600000;
+
+/** Whether this camera skips the normal player for now. An expired note is forgotten here. */
+export function prefersMjpeg(id, now = Date.now()) {
+  const at = NEEDS_MJPEG.get(id);
+  if (at === undefined) return false;
+  if (now - at < MJPEG_NOTE_MS) return true;
+  NEEDS_MJPEG.delete(id);
+  return false;
+}
+
+/** Remembers that the normal player showed nothing for this camera. */
+export const noteMjpeg = (id, now = Date.now()) => void NEEDS_MJPEG.set(id, now);
+
+/** Forgets every note, so the fast path is tried again right away. */
+export const forgetMjpeg = () => NEEDS_MJPEG.clear();
+
+/**
+ * How many rounds of WATCHDOG_MS a stream gets to show its first picture before the panel gives up
+ * and falls back to MJPEG. HLS is often 4K and slow to start. WebRTC normally connects at once -
+ * but not while Home Assistant or go2rtc is still coming up, and with a single round one bad
+ * moment was enough to send the camera down the slow path.
+ */
+export const streamRounds = (isHls) => (isHls ? 3 : 2);
+
+/**
+ * A picture that ran and then froze is given this long before the stream is started over. Home
+ * Assistant lets a stream die after a while (a camera reconnects, ffmpeg gives up, a WebRTC session
+ * ends) and nothing on the page notices: the last frame simply stands there. On a wall tablet, where
+ * nobody reloads for days, that is what makes the cameras look dead most of the time.
+ */
+export const STALL_MS = 12000;
+
+/**
+ * How long to wait before starting over, after `tries` restarts that did not help. A camera that is
+ * really gone must not be hammered, so the wait doubles up to five minutes; one that comes back is
+ * picked up again within a quarter of a minute.
+ */
+export const stallWait = (tries) => Math.min(300000, STALL_MS * 2 ** Math.max(0, tries || 0));
 
 export function findMedia(root) {
   if (!root) return null;
@@ -220,10 +268,11 @@ export function liveVideo(ctx, entityId, { controls = false, muted = true } = {}
   let retry = null;
 
   const startMjpeg = () => {
-    NEEDS_MJPEG.add(entityId);
+    noteMjpeg(entityId);
     player?.remove();
     player = null;
-    if (!ctx.hass.states[entityId]?.attributes.access_token) return;
+    // No token yet is not a dead end: after a restart of Home Assistant the camera's token arrives a
+    // moment later, and before this the picture stayed black until someone reloaded the page.
     mjpeg = h("img", { class: "hp-cam-live", alt: "" });
     let lastToken = null;
     let fails = 0;
@@ -249,7 +298,7 @@ export function liveVideo(ctx, entityId, { controls = false, muted = true } = {}
   const start = async () => {
     const st = ctx.hass.states[entityId];
     if (!st || st.state === "unavailable") return;
-    if (NEEDS_MJPEG.has(entityId)) return startMjpeg();
+    if (prefersMjpeg(entityId)) return startMjpeg();
     const el = await streamElement();
     if (!el) return startMjpeg();
     player = el;
@@ -259,12 +308,12 @@ export function liveVideo(ctx, entityId, { controls = false, muted = true } = {}
     el.muted = wantMuted;
     el.classList.add("hp-cam-live");
     wrap.append(el);
-    // WebRTC either connects quickly or not at all; HLS (often 4K) can take a while to start.
+    // Both types get more than one round: see streamRounds.
     const check = (round) => {
       if (!wrap.isConnected || !player) return;
       if (hasPicture(findMedia(player.shadowRoot))) return;
       const hls = !!player.shadowRoot?.querySelector("ha-hls-player");
-      if (hls && round < 3) watchdog = setTimeout(() => check(round + 1), WATCHDOG_MS);
+      if (round < streamRounds(hls)) watchdog = setTimeout(() => check(round + 1), WATCHDOG_MS);
       else startMjpeg();
     };
     watchdog = setTimeout(() => check(1), WATCHDOG_MS);
@@ -310,6 +359,9 @@ export function liveVideo(ctx, entityId, { controls = false, muted = true } = {}
   let lastFrame = 0;
   let lastTime = -1;
   let played = false;
+  let stalled = 0; // since when the picture has been standing still
+  let tries = 0; // restarts that did not help
+  let lastTry = 0;
   const guard = setInterval(() => {
     tokenFresh(ctx.hass.states[entityId]); // notes a new token as soon as it arrives
     const media = mjpeg || findMedia(player?.shadowRoot);
@@ -322,6 +374,21 @@ export function liveVideo(ctx, entityId, { controls = false, muted = true } = {}
       if (media.muted !== wantMuted) media.muted = wantMuted;
     }
     wrap.classList.toggle("playing", ok);
+    // A picture that ran and then froze: start over. Only after it played once, so this never fights
+    // with the watchdog that is still waiting for the first frame.
+    if (ok) {
+      stalled = 0;
+      if (lastTry && Date.now() - lastTry > 120000) tries = 0; // it held for two minutes: forgiven
+    } else if (played && wrap.isConnected) {
+      if (!stalled) stalled = Date.now();
+      else if (Date.now() - stalled > stallWait(tries)) {
+        stalled = 0;
+        tries += 1;
+        lastTry = Date.now();
+        wrap.stop();
+        start();
+      }
+    }
     if (ok && !played) {
       played = true;
       if (!muted) wrap.setMuted(false).then((no) => { if (no) wrap.setMuted(true); });

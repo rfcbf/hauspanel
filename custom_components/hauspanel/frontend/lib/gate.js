@@ -39,7 +39,10 @@ export function openGate(ctx, id) {
   if (video) media.prepend(video);
   const hints = h("div", { class: "hp-app-hints" });
 
-  const sheet = openSheet(ctx, { title: st0.attributes.friendly_name?.replace(/^(Garage|Entry Gate)\s+/, "") || id, subtitle: areaName, cls: "appliance gate", onClose: () => video?.stop() });
+  const sheet = openSheet(ctx, { title: st0.attributes.friendly_name?.replace(/^(Garage|Entry Gate)\s+/, "") || id, subtitle: areaName, cls: "appliance gate", duo: { page: true, hero: ".hp-gate-hero > .hp-gate-frame", hide: ".hp-gate-hero" }, onClose: () => video?.stop() });
+  // Where the door has moved up next to the status bar, the room and the state go with it: what
+  // stayed behind was a card the width of the screen holding two words.
+  const subEl = sheet.head.querySelector(".hp-sheet-sub");
   // A command shows right away that it was sent; when Home Assistant refuses it, or the door doesn't move
   // within 20 seconds, the popup says so (before, nothing happened on screen).
   let sentAt = 0;
@@ -77,6 +80,11 @@ export function openGate(ctx, id) {
     status.textContent = hs.formatEntityState?.(st) || st.state;
     status.dataset.phase = st.state === "open" ? "pause" : moving ? "run" : st.state === "closed" ? "done" : "";
     sinceEl.textContent = st.state === "open" ? t("gate_open_since", { when: since(st.last_changed) }) : st.state === "closed" ? t("gate_closed_since", { when: since(st.last_changed) }) : "";
+    // Only while the door is up in the head: elsewhere the card below says it, and twice is once too often.
+    if (subEl) {
+      const upTop = sheet.head.classList.contains("duo-hero-on");
+      subEl.textContent = upTop ? [areaName, status.textContent, sinceEl.textContent].filter(Boolean).join(" · ") : (areaName || "");
+    }
     // Doors that can't stop (many garage openers) keep open and close while moving, so there is always a way.
     const canStop = supports(st, 8);
     openB.hidden = ruleOff(ctx, "locks") || st.state === "open" || (moving && canStop);

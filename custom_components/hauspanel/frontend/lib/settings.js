@@ -182,10 +182,30 @@ function section(title, ...children) {
 
 /** Step-by-step guides on GitHub, and the one that fits each settings tab. */
 const GUIDES = "https://github.com/alpacalabs-de/hauspanel/blob/main/docs/";
-const GUIDE_OF = { home: "edit", rooms: "areas", security: "security", look: "look", device: "wall-tablet", navigation: "pages", agenda: "agenda", hide: "hiding", system: "own-settings", access: "access" };
+const GUIDE_OF = { home: "edit", rooms: "areas", security: "security", look: "look", device: "wall-tablet",
+  screen: "wall-tablet", saver: "wall-tablet", navigation: "pages", agenda: "agenda", hide: "hiding", system: "own-settings", access: "access" };
 
 /** Icon colour per settings tab. */
-const TAB_COLORS = { security: "#ef5f67", home: "#6cc7b2", rooms: "#f6c945", look: "#f06fa5", device: "#4ea5f5", navigation: "#a985f5", agenda: "#f39c3c", hide: "#8f9bab", system: "#7f8ea3", access: "#5cc879" };
+const TAB_COLORS = { security: "#ef5f67", home: "#6cc7b2", rooms: "#f6c945", look: "#f06fa5", device: "#4ea5f5",
+  screen: "#3cc7dd", saver: "#7f86f6", navigation: "#a985f5", agenda: "#f39c3c", hide: "#8f9bab", system: "#7f8ea3", access: "#5cc879" };
+
+/**
+ * The areas, grouped by who they are for: what only this screen sees, what everyone on this
+ * dashboard sees, and the rest. That is the line the code itself draws (setDevice against the
+ * shared settings) and the one people get wrong, so the list says it out loud.
+ */
+export const SET_GROUPS = [
+  { key: "screen", keys: ["device", "screen", "saver"] },
+  { key: "dash", keys: ["home", "rooms", "security", "navigation", "look"] },
+  // What the pages are fed from, rather than what they look like: the calendars and the weather
+  // HausPanel reads, and the devices it is to leave alone. These used to sit with the pages and in
+  // a drawer called "hiding and system", where nobody looked for them.
+  { key: "data", keys: ["agenda", "hide"] },
+  { key: "rest", keys: ["system", "access"] },
+];
+
+/** Every area a group names, so none can be forgotten when one is added. */
+export const groupedKeys = () => SET_GROUPS.flatMap((g) => g.keys);
 
 /** Icons to pick from for an own page; a new page takes the first one no page has yet. */
 export const PAGE_ICONS = ["mdi:star-outline", "mdi:sofa-outline", "mdi:baby-face-outline", "mdi:tree-outline", "mdi:car", "mdi:flower-outline",
@@ -200,7 +220,12 @@ export function nextPageIcon(pages) {
 export function openSettings(ctx) {
   resetFolds();
   const sheet = openSheet(ctx, { title: t("settings"), subtitle: t("settings_sub"), cls: "settings" });
-  let tab = "home";
+  // null: the list of areas. A phone starts there and pushes a page; a wide window always has one open.
+  let tab = null;
+  let query = ""; // what is typed into the search over all settings
+  let jump = null; // what a search hit said, to find its row again once the page is drawn
+  // Which blocks of a page are open. Only while this window is: a page starts as its headings.
+  const openBlocks = {};
   // Which integration groups are folded open. Only while this window is open: next time it starts
   // over, so nobody has to remember what they folded away weeks ago (#78).
   const intgOpen = {};
@@ -369,6 +394,12 @@ export function openSettings(ctx) {
       b.addEventListener("click", () => { S.setDevice("popupCols", v); draw(); });
       return b;
     })), t("popup_cols_hint"));
+    // The band beside the side status bar (folding phones): what the Rooms tab puts in it.
+    const bandRow = () => (ctx.railSide ? row(t("set_band"), h("div", { class: "hp-seg" }, [["floors", "band_floors"], ["views", "band_views"], ["off", "off"]].map(([v, l]) => {
+      const b = h("button", { class: (dev.band || "floors") === v ? "active" : "" }, t(l));
+      b.addEventListener("click", () => { S.setDevice("band", v); draw(); });
+      return b;
+    })), t("set_band_hint")) : null);
     // Screensaver (wall layouts only): after how long, darker at night, and a button to see it.
     const saverRows = () => {
       if (!saverLayout(ctx.layout)) return [];
@@ -714,10 +745,10 @@ export function openSettings(ctx) {
         rows.push(hr);
         add("device", section(t("side_panel"), h("p", { class: "hp-muted small" }, t("side_panel_hint")), ...rows));
       }
-      add("device", section(t("set_screen"), sidebarRow(), liteRow(), colsRow(), dev.layout === "security" ? camsRow() : null, ...saverRows()));
-      if (saverLayout(ctx.layout)) add("device", section(t("nv_title"), ...nightRows()));
+      add("screen", section(t("set_screen"), sidebarRow(), liteRow(), colsRow(), bandRow(), dev.layout === "security" ? camsRow() : null, ...saverRows()));
+      if (saverLayout(ctx.layout)) add("saver", section(t("nv_title"), ...nightRows()));
     } else if (kind === "security") {
-      add("device", section(t("set_screen"), camsRow(), sidebarRow(), liteRow(), colsRow()));
+      add("screen", section(t("set_screen"), camsRow(), sidebarRow(), liteRow(), colsRow(), bandRow()));
     }
 
     // Look
@@ -902,8 +933,9 @@ export function openSettings(ctx) {
       travelPick(),
       kind === "main" ? row(t("show_agenda"), tog(["header", "agenda"], s.header.agenda)) : null,
       kind !== "security" ? row(t("today_card"), tog(["todayCard"], s.todayCard), t("today_card_hint")) : null,
-      // How many entries "On now" shows (#129).
-      kind !== "security" ? row(t("on_now_count"), h("div", { class: "hp-seg" }, ONNOW_MAX.map((v) => {
+      // Whether the Home screen shows "On now" at all, and how many entries (#129).
+      kind !== "security" ? row(t("on_now"), tog(["onNow"], s.onNow !== false), t("on_now_hint")) : null,
+      kind !== "security" && s.onNow !== false ? row(t("on_now_count"), h("div", { class: "hp-seg" }, ONNOW_MAX.map((v) => {
         const cur = ONNOW_MAX.includes(s.onNowMax) ? s.onNowMax : "auto";
         const b = h("button", { class: cur === v ? "active" : "" }, v === "auto" ? t("automatic") : v === "all" ? t("today_all") : String(v));
         b.addEventListener("click", () => { S.update((x) => { x.onNowMax = v === "auto" ? null : v; }); ctx.rerender?.(); draw(); });
@@ -1005,14 +1037,14 @@ export function openSettings(ctx) {
       const chipsSection = section(t("cat_chips"), h("p", { class: "hp-muted small" }, t("cat_chips_hint")),
         ...[["light", "mdi:lightbulb-outline", t("cat_light")], ["climate", "mdi:thermometer", t("climate")], ["shades", "mdi:blinds-horizontal", t("shades")], ["security", "mdi:shield-outline", t("security")],
           ["energy", "mdi:lightning-bolt-outline", t("energy")], ["today", "mdi:calendar-blank-outline", t("cat_today")], ["waste", "mdi:delete-variant", t("waste")], ["parcels", "mdi:package-variant-closed", t("parcels")], ...(houseAppliances(ctx.hass).length ? [["appliances", "mdi:washing-machine", t("appliances")]] : []), ["maint", "mdi:wrench-outline", t("maintenance")], ["leave", "mdi:home-export-outline", t("leave_chip")],
-          ...(fuelStations(ctx.hass).length ? [["fuel", "mdi:gas-station", t("fuel")]] : []) ].map(([k, ic, label]) =>
-          [ruled(row(h("span", {}, icon(ic), " ", label), toggleSwitch(cats[k], () => {
-            S.update((x) => { x.cats = { ...cats, [k]: !cats[k] }; });
-            draw();
-          })), k), (() => {
+          ...(fuelStations(ctx.hass).length ? [["fuel", "mdi:gas-station", t("fuel")]] : []) ].map(([k, ic, label]) => {
+            // Whether a chip is there at all is decided on the screen, with the − and + in edit
+            // mode; what is left here is what a chip can be asked beyond that. The name stays as a
+            // heading - "Show the chip" says nothing without it.
             const o = cats[k] && chipOpts[k] ? chipOpts[k]().filter(Boolean) : [];
-            return o.length ? h("div", { class: "hp-chip-opts" }, ...o) : null;
-          })()]).flat(),
+            return o.length ? ruled(h("div", { class: "hp-chip-opts" },
+              h("div", { class: "hp-set-row hp-chip-opts-head" }, h("div", { class: "hp-set-label" }, h("span", {}, icon(ic), " ", label))), ...o), k) : null;
+          }),
         // Modes: the chip only shows once switches or helpers are picked, so the picker sits right here.
         (() => {
           const picked = modeIds(s);
@@ -1398,35 +1430,9 @@ export function openSettings(ctx) {
         draw();
       }
     } }, icon("mdi:plus"), t("new_page")));
-    // Which tabs show at the bottom, and which summary cards show on Home
-    const dockTabs = ctx._tabs();
-    const tabBox = h("div", {});
-    const fixedOrder = ["rooms", "media", "security"];
-    const tabKeys = [...dockTabs.items, ...dockTabs.hidden].filter((k) => k !== "home")
-      .sort((a, b) => (fixedOrder.indexOf(a) + 1 || 99) - (fixedOrder.indexOf(b) + 1 || 99));
-    for (const key of tabKeys) {
-      const shown = !dockTabs.hidden.includes(key);
-      tabBox.append(row(h("span", {}, icon(ctx.tabIcon(key)), " ", ctx.tabLabel(key)), toggleSwitch(shown, () => {
-        if (shown) S.hide("dock", key);
-        else S.unhide("dock", key);
-        draw();
-      })));
-    }
-    const homeHidden = new Set(S.cont("home").hidden || []);
-    const cardBox = h("div", {});
-    for (const [key, label, ic] of [["card:today", t("card_today"), "mdi:calendar-today"], ["card:security", t("security"), "mdi:shield-outline"], ["card:climate", t("climate"), "mdi:thermometer"], ["card:media", t("tab_media"), "mdi:music"]]) {
-      const shown = !homeHidden.has(key);
-      cardBox.append(row(h("span", {}, icon(ic), " ", label), toggleSwitch(shown, () => {
-        if (shown) S.hide("home", key);
-        else S.unhide("home", key);
-        draw();
-      })));
-    }
     if (kind !== "security") {
-      if (kind === "main") add("home", section(t("home_cards"), h("p", { class: "hp-muted small" }, t("home_cards_hint")), cardBox));
       add("home", headerSection);
     }
-    add("navigation", section(t("visible_tabs"), h("p", { class: "hp-muted small" }, t("visible_tabs_hint")), tabBox));
     add("navigation", section(t("pages"), h("p", { class: "hp-muted small" }, t("pages_hint")), pages,
       h("p", { class: "hp-muted small" }, t("dock_hint"))));
     // Links (#69): a name, an icon and where it goes; as a tile through Add devices, or as a tab here.
@@ -1513,16 +1519,14 @@ export function openSettings(ctx) {
       }));
       const change = mode === "pin" ? h("button", { class: "hp-chip" }, icon("mdi:form-textbox-password"), t("lock_change_pin")) : null;
       change?.addEventListener("click", () => choosePin(ctx, (hash) => { setLock("pin", hash); ctx.toast(t("lock_set")); draw(); }));
-      add("system", section(t("lock_label"), row(t("lock_who"), seg, t("lock_hint")), change ? row(t("lock_pin"), change) : null));
+      // On the Access page, not on System: it is the same question as the rules below it, and it is
+      // the one everybody asks first. Non-admins see it too, with the "admins only" button disabled.
+      add("access", section(t("lock_label"), row(t("lock_who"), seg, t("lock_hint")), change ? row(t("lock_pin"), change) : null));
     }
     // Rules for everyone (own tab "Access", admins only): devices and features kept from people who are not admins.
     // Who: the default for everyone (`adminRulesAll`, all dashboards, or `adminRules`, only this one) or one person
     // with own rules for all dashboards (`adminRulesUsers`), which replace the default for them.
     if (isAdmin) {
-      add("system", section(t("set_tab_access"), row(t("rules_title"),
-        h("button", { class: "hp-chip", onclick: () => { tab = "access"; draw(); sheet.body.querySelector(".hp-set-pane").scrollTop = 0; } },
-          icon("mdi:account-lock-outline"), t("set_tab_access"), icon("mdi:chevron-right")),
-        t("set_intro_access"))));
       add("access", ...accessPane(s));
     }
     // Back up and restore: the settings of this panel (yours or the shared ones, whichever you see) as a file.
@@ -1615,24 +1619,136 @@ export function openSettings(ctx) {
       ["rooms", "mdi:sofa-outline", t("set_tab_rooms")],
       ["security", "mdi:shield-outline", t("security")],
       ["look", "mdi:palette-outline", t("look")],
-      ["device", kind === "security" ? "mdi:cctv" : "mdi:tablet-dashboard", t("set_tab_device")],
+      ["device", kind === "security" ? "mdi:cctv" : "mdi:view-grid-outline", t("set_tab_layout")],
+      ["screen", "mdi:tablet-dashboard", t("set_tab_screen")],
+      ["saver", "mdi:weather-night", t("nv_title")],
       kind !== "security" ? ["navigation", "mdi:dock-bottom", t("navigation")] : null,
       ["agenda", kind === "security" ? "mdi:weather-partly-cloudy" : "mdi:calendar-blank-outline", kind === "security" ? t("weather") : t("agenda_weather")],
       ["hide", "mdi:eye-off-outline", t("hiding")],
       ["system", "mdi:cog-outline", t("system")],
       ["access", "mdi:account-lock-outline", t("set_tab_access")],
     ].filter((x) => x && groups[x[0]]?.length);
-    if (!groups[tab]) tab = TABS[0][0];
-    const nav = h("nav", { class: "hp-set-nav" }, TABS.map(([key, ic, label]) => {
-      const b = h("button", { class: `hp-set-tab ${tab === key ? "active" : ""}` }, h("span", { class: "hp-set-tab-ic" }, icon(ic)), h("span", { class: "hp-set-tab-label" }, label));
-      b.style.setProperty("--c", TAB_COLORS[key]);
-      b.addEventListener("click", () => {
-        tab = key;
-        draw();
-        sheet.body.querySelector(".hp-set-pane").scrollTop = 0;
-      });
-      return b;
-    }));
+    const TAB_BY = Object.fromEntries(TABS.map((x) => [x[0], x]));
+    if (tab && !groups[tab]) tab = null;
+    // A text that is not there yet reads as its own key: show nothing rather than "layout_grid".
+    const txt = (key) => {
+      const v = t(key);
+      return v === key ? "" : v;
+    };
+    /**
+     * One short line per area, so the list says what is set without being opened. Only where that
+     * line is honest and short: an area with nothing to say shows nothing at all.
+     */
+    const SUMMARY = {
+      device: () => txt(`layout_${dev.layout || "grid"}`),
+      screen: () => txt(`lite_${dev.lite || "auto"}`),
+      look: () => txt(`bg_${look.background || "slate"}`),
+      home: () => {
+        const cats = { ...CAT_DEFAULTS, ...(s.cats || {}) };
+        const keys = Object.keys(cats);
+        return t("picked_n_of_m", { n: keys.filter((k) => cats[k]).length, m: keys.length });
+      },
+      hide: () => {
+        const hd = s.hide || {};
+        const n = ["entities", "domains", "platforms", "patterns"].reduce((a, k) => a + (hd[k]?.length || 0), 0);
+        return n ? t("hidden_n", { n }) : "";
+      },
+      system: () => ctx.version || "",
+    };
+    // The list of areas: on a wide window it stands at the side, on a phone it is the first page.
+    const rootList = () => {
+      const box = h("nav", { class: "hp-set-nav" });
+      const field = h("input", { class: "hp-set-q", type: "search", value: query, placeholder: t("set_search"), "aria-label": t("set_search") });
+      const clear = h("button", { class: "hp-set-qx", "aria-label": t("cancel"), hidden: !query }, icon("mdi:close-circle"));
+      const list = h("div", { class: "hp-set-navlist" });
+      box.append(h("div", { class: "hp-set-qbox" }, icon("mdi:magnify", "hp-set-qic"), field, clear), list);
+
+      const byGroup = () => {
+        for (const g of SET_GROUPS) {
+          const rows = g.keys.filter((k) => TAB_BY[k]);
+          if (!rows.length) continue;
+          list.append(h("div", { class: "hp-set-ghdr" }, t(`set_grp_${g.key}`)));
+          const card = h("div", { class: "hp-set-card" });
+          rows.forEach((key, i) => {
+            const [, ic, label] = TAB_BY[key];
+            const val = SUMMARY[key] ? SUMMARY[key]() : "";
+            const tile = h("span", { class: "hp-set-tile" }, icon(ic));
+            tile.style.background = TAB_COLORS[key] || "#7f8ea3";
+            const b = h("button", { class: `hp-set-item ${tab === key ? "active" : ""}` }, tile,
+              h("span", { class: "hp-set-item-lbl" }, label),
+              val ? h("span", { class: "hp-set-item-val" }, val) : null,
+              icon("mdi:chevron-right", "hp-set-item-go"));
+            b.addEventListener("click", () => {
+              tab = key;
+              draw();
+              const p = sheet.body.querySelector(".hp-set-pane");
+              if (p) p.scrollTop = 0;
+            });
+            if (i) card.append(h("div", { class: "hp-set-isep" }));
+            card.append(b);
+          });
+          list.append(card);
+          // The footer says who the group is for. The wording is the one the panel already uses.
+          const hint = g.key === "screen" ? t("scope_device") : g.key === "rest" ? "" : t("scope_shared", { panel: panelTitle(panelId) });
+          if (hint) list.append(h("p", { class: "hp-set-gft" }, hint));
+        }
+      };
+
+      // Every row of every page is already built before a page is ever opened, so searching is
+      // reading what is there: nothing is rendered twice and no page's own work runs early.
+      const rowsOf = (key) => (groups[key] || []).flatMap((el) => [
+        ...(el?.classList?.contains("hp-set-row") ? [el] : []),
+        ...(el?.querySelectorAll ? [...el.querySelectorAll(".hp-set-row")] : []),
+      ]);
+      const found = () => {
+        const q = query.trim().toLowerCase();
+        const out = [];
+        for (const [key, , label] of TABS) {
+          for (const r of rowsOf(key)) {
+            const lbl = (r.querySelector(".hp-set-label > span")?.textContent || "").trim();
+            if (!lbl) continue;
+            const hint = (r.querySelector(".hp-set-label small")?.textContent || "").trim();
+            if (!lbl.toLowerCase().includes(q) && !hint.toLowerCase().includes(q)) continue;
+            out.push({ key, label, lbl, hint, row: r });
+            if (out.length >= 40) return out;
+          }
+        }
+        return out;
+      };
+      const fill = () => {
+        list.replaceChildren();
+        clear.hidden = !query;
+        // One letter would list almost everything, which helps nobody.
+        if (query.trim().length < 2) { byGroup(); return; }
+        const hits = found();
+        if (!hits.length) { list.append(h("p", { class: "hp-set-gft" }, t("set_search_none"))); return; }
+        const card = h("div", { class: "hp-set-card" });
+        hits.forEach((hit, i) => {
+          const b = h("button", { class: "hp-set-item" },
+            h("span", { class: "hp-set-item-lbl" }, hit.lbl),
+            h("span", { class: "hp-set-item-val" }, hit.label),
+            icon("mdi:chevron-right", "hp-set-item-go"));
+          b.addEventListener("click", () => {
+            // A folded block would hide the row the hit points at, so its block is opened first.
+            const head = hit.row.closest?.(".hp-set-block")?.querySelector(".hp-set-head")?.textContent;
+            if (head) (openBlocks[hit.key] ||= new Set()).add(head);
+            tab = hit.key;
+            query = "";
+            // Not the element: every draw builds the pages anew, so by the time the page is on
+            // screen that one is a stale copy. Its words survive, and they find it again.
+            jump = hit.lbl;
+            draw();
+          });
+          if (i) card.append(h("div", { class: "hp-set-isep" }));
+          card.append(b);
+        });
+        list.append(card);
+      };
+      field.addEventListener("input", () => { query = field.value; fill(); });
+      clear.addEventListener("click", () => { query = ""; field.value = ""; fill(); field.focus(); });
+      fill();
+      return box;
+    };
     // Worth a look: rooms without a floor, devices without a room … on top of the first tab, each with its guide.
     const de = /^de/i.test(ctx.hass.locale?.language || ctx.hass.language || "");
     const guideUrl = (anchor) => `${GUIDES}${de ? "guides.de.md" : "guides.md"}#${anchor}`;
@@ -1641,7 +1757,7 @@ export function openSettings(ctx) {
       const list = h("div", { class: "hp-qlist" }, ...hints.map((x) => h("a", { class: "hp-qrow hp-hint", href: guideUrl(x.guide), target: "_blank", rel: "noopener" },
         h("span", { class: "hp-qrow-ic" }, icon(x.icon)), h("div", { class: "hp-qrow-text" }, h("b", {}, t(`hint_${x.key}`, { n: x.n })), h("small", {}, t(`hint_${x.key}_fix`))),
         icon("mdi:open-in-new", "hp-hint-go"))));
-      (groups.home ||= []).unshift(section(t("hints_title"), h("p", { class: "hp-muted small" }, t("hints_hint")), list));
+      (groups.system ||= []).push(section(t("hints_title"), h("p", { class: "hp-muted small" }, t("hints_hint")), list));
     }
     // Integrations worth adding (#78): the ones HausPanel reads that are not set up here, by area; each can be put aside.
     const missing = kind === "security" ? [] : missingIntegrations(ctx.hass.config?.components, ctx.prefs?.intgHidden);
@@ -1690,7 +1806,7 @@ export function openSettings(ctx) {
         rows.push(fold("aside", t("intg_aside"), aside.length, asideOpen, () => { asideOpen = !asideOpen; draw(); }));
         if (asideOpen) for (const it of aside) rows.push(intgRow(it, true));
       }
-      (groups.home ||= []).splice(hints.length ? 1 : 0, 0, section(t("intg_title"), h("p", { class: "hp-muted small" }, t(isAdmin ? "intg_hint" : "intg_hint_user")), h("div", { class: "hp-qlist" }, ...rows)));
+      (groups.system ||= []).push(section(t("intg_title"), h("p", { class: "hp-muted small" }, t(isAdmin ? "intg_hint" : "intg_hint_user")), h("div", { class: "hp-qlist" }, ...rows)));
     }
     // Who a tab's settings are for: this screen only, just you, or everyone on this dashboard.
     const scope = tab === "device" ? ["mdi:tablet", t("scope_device")]
@@ -1700,15 +1816,73 @@ export function openSettings(ctx) {
     const note = scope ? h("div", { class: "hp-set-scope" }, icon(scope[0]), h("span", {}, scope[1])) : null;
     // One line on what the tab is for, so a first look makes sense.
     // … and a link to the step-by-step guide for it (German page when HausPanel speaks German).
+    // The stylesheet puts the list at the side from a container width of 1100px; below that the
+    // window is one column, so the list and a page cannot stand side by side and the list pushes the
+    // page instead, as on iOS. Measured on the panel, which is what the container queries measure.
+    const narrow = (ctx.clientWidth || window.innerWidth) < 1100;
+    if (!narrow && !tab) tab = TABS[0][0];
+    sheet.body.classList.toggle("set-root", narrow && !tab);
+    if (narrow && !tab) {
+      sheet.body.append(rootList());
+      return;
+    }
     const guide = guideUrl(GUIDE_OF[tab] || "guides");
-    const intro = h("p", { class: "hp-set-intro" }, t(`set_intro_${tab}`), " ",
+    const introKey = ["screen", "saver"].includes(tab) ? "device" : tab;
+    const intro = h("p", { class: "hp-set-intro" }, t(`set_intro_${introKey}`), " ",
       h("a", { class: "hp-set-guide", href: guide, target: "_blank", rel: "noopener" }, icon("mdi:help-circle-outline"), t("set_guide")));
-    const pane = h("div", { class: "hp-set-pane" }, ...[intro, note, ...(groups[tab] || [])].filter(Boolean));
-    sheet.body.append(nav, pane);
+    /**
+     * A page with more than two blocks opens as a list of its headings, and what you touch opens.
+     * Home alone has nine blocks, which is a page that scrolls for a minute before it says anything.
+     * Two or three rows are quicker to read than to fold, so a short page stays as it was.
+     */
+    const foldBlocks = (els) => {
+      const blocks = els.filter((e) => e?.classList?.contains("hp-set-block"));
+      if (blocks.length <= 2) return els;
+      const open = (openBlocks[tab] ||= new Set());
+      for (const b of blocks) {
+        const head = b.querySelector(".hp-set-head");
+        if (!head) continue;
+        const key = head.textContent || "";
+        b.classList.toggle("folded", !open.has(key));
+        head.setAttribute("role", "button");
+        head.setAttribute("tabindex", "0");
+        head.append(icon("mdi:chevron-down", "hp-set-fold-go"));
+        const flip = () => {
+          if (open.has(key)) open.delete(key);
+          else open.add(key);
+          draw();
+        };
+        head.addEventListener("click", flip);
+        head.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            flip();
+          }
+        });
+      }
+      return els;
+    };
+    const pane = h("div", { class: "hp-set-pane" }, ...foldBlocks([intro, note, ...(groups[tab] || [])].filter(Boolean)));
+    // A phone shows one thing at a time: the list, or a page with a way back. Anything wider keeps
+    // the list at the side, where it also says which page is open.
+    const back = h("button", { class: "hp-set-back" }, icon("mdi:chevron-left"), h("span", {}, t("settings")));
+    back.addEventListener("click", () => { tab = null; draw(); });
+    sheet.body.append(narrow ? h("div", { class: "hp-set-bar" }, back, h("b", {}, TAB_BY[tab]?.[2] || "")) : rootList(), pane);
     pane.scrollTop = scroll;
-    // On narrow screens the tab row scrolls: keep the open tab in view.
-    const on = nav.querySelector(".active");
-    if (on) nav.scrollLeft = Math.max(0, on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2);
+    // Coming from the search: the row is the very element the page holds, so it can simply be
+    // brought into view and lit for a moment, instead of being searched for a second time.
+    if (jump) {
+      const want = jump;
+      jump = null;
+      requestAnimationFrame(() => {
+        const row = [...pane.querySelectorAll(".hp-set-row")]
+          .find((r) => (r.querySelector(".hp-set-label > span")?.textContent || "").trim() === want);
+        if (!row) return;
+        row.scrollIntoView({ block: "center" });
+        row.classList.add("hp-set-hit");
+        setTimeout(() => row.classList.remove("hp-set-hit"), 1800);
+      });
+    }
   };
   draw();
 }

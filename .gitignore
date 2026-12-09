@@ -10,3 +10,9 @@ design/
 
 # Private notes, never committed
 CLAUDE.local.md
+
+# Built at release time (scripts/bundle.sh), never committed: a checkout serves the sources,
+# so editing a file and reloading works without a build step.
+custom_components/hauspanel/frontend/bundle.js
+custom_components/hauspanel/frontend/bundle.js.gz
+custom_components/hauspanel/frontend/bundle.js.map

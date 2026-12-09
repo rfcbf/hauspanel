@@ -1,6 +1,7 @@
 // Settings: pure helpers behind the settings sheet.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { LIB } from "./fake.mjs";
 
 const { onTop } = await import(LIB + "settings.js");
@@ -182,4 +183,128 @@ test("A219: the doors, gates and locks under Settings → Security fold with a s
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL(LIB + "settings.js"), "utf8");
   assert.match(src, /fold\(ed\.items, "secitems", t\("ov_watched_label"\), \{ reorder: false/);
+});
+
+// --- the settings list: areas grouped by who they are for ---------------------------------------
+test("every settings area sits in exactly one group, and the groups are in reading order", async () => {
+  const { SET_GROUPS, groupedKeys } = await import(LIB + "settings.js");
+
+  // The order of the groups is the order of the list: this screen, the pages of this dashboard,
+  // what feeds them, and the system. Calendars, weather and hidden devices used to sit with the
+  // pages and in a drawer called "hiding and system", where nobody looked for them.
+  assert.deepEqual(SET_GROUPS.map((g) => g.key), ["screen", "dash", "data", "rest"]);
+
+  // Every area the settings know is placed. A new area that nobody puts in a group would simply
+  // vanish from the list, with nothing to show it is missing — so this is the test that catches it.
+  const all = groupedKeys();
+  const expected = ["device", "screen", "saver", "home", "rooms", "security", "agenda",
+    "navigation", "look", "hide", "system", "access"];
+  assert.deepEqual([...all].sort(), [...expected].sort());
+  // None twice: a key in two groups would draw two rows for one page.
+  assert.equal(new Set(all).size, all.length);
+  // The screen group holds what only this screen sees; nothing shared may slip in there.
+  const screen = SET_GROUPS.find((g) => g.key === "screen").keys;
+  assert.deepEqual(screen, ["device", "screen", "saver"]);
+  for (const k of ["home", "rooms", "hide", "system"]) assert.ok(!screen.includes(k), k);
+});
+
+// --- "On now" can be switched off, not only counted -----------------------------------------------
+test('"On now" is on until someone switches it off, and it belongs to the house', async () => {
+  const { onNowShown } = await import(LIB + "layouts.js");
+  const { DEFAULT_SETTINGS, HOUSE_KEYS } = await import(LIB + "store.js");
+  // Until now there was only a count, so a panel that did not want the block at all had no way out.
+  assert.equal(onNowShown({ onNow: false }), false);
+  assert.equal(onNowShown({ onNow: true }), true);
+  // Settings saved before this switch existed know nothing about it, and they keep what they had.
+  assert.equal(onNowShown({}), true);
+  assert.equal(onNowShown(undefined), true);
+  assert.equal(onNowShown(null), true);
+  // Nothing but a plain false turns it off, so a stray value does not hide the block.
+  assert.equal(onNowShown({ onNow: 0 }), true);
+  assert.equal(onNowShown({ onNow: "" }), true);
+  // On by default, and the same for every screen in the house, like the count beside it.
+  assert.equal(DEFAULT_SETTINGS.onNow, true);
+  assert.ok(HOUSE_KEYS.includes("onNow"), "onNow ist eine Haus-Einstellung");
+  assert.ok(HOUSE_KEYS.includes("onNowMax"), "die Anzahl war es schon");
+});
+
+// --- the search over every setting ----------------------------------------------------------------
+test("the settings can be searched, and the search has its words in every language", async () => {
+  const { STYLES } = await import(LIB + "styles.js");
+  const i18n = await import(LIB + "i18n.js");
+  const src = readFileSync(new URL("../custom_components/hauspanel/frontend/lib/settings.js", import.meta.url), "utf8");
+  // Every row of every page is built before a page is opened, so the search reads what is there
+  // instead of rendering each page again - no page does its own work early because of a search.
+  assert.match(src, /const rowsOf = \(key\) => \(groups\[key\] \|\| \[\]\)\.flatMap/);
+  // One letter would list almost everything.
+  assert.match(src, /if \(query\.trim\(\)\.length < 2\) \{ byGroup\(\); return; \}/);
+  // A hit opens the block its row sits in, or the row would be hidden behind a folded heading.
+  assert.match(src, /\(openBlocks\[hit\.key\] \|\|= new Set\(\)\)\.add\(head\)/);
+  // And the row is the very element the page shows, so it is brought into view, not searched again.
+  // Every draw builds the pages anew, so a remembered element would be a stale copy by the time
+  // the page is on screen. What the row says survives that, and finds it again.
+  assert.match(src, /jump = hit\.lbl;/);
+  assert.ok(!src.includes("jump = hit.row"), "kein gemerktes Element mehr");
+  assert.match(src, /row\.scrollIntoView\(\{ block: "center" \}\)/);
+  assert.match(STYLES, /\.hp-set-qbox \{/);
+  assert.match(STYLES, /\.hp-set-hit \{/);
+  // The words themselves: English and German say something, and no language is left out.
+  for (const k of ["set_search", "set_search_none", "set_grp_data"]) {
+    assert.ok(i18n.BUILTIN.en[k] && i18n.BUILTIN.de[k], k);
+  }
+  // The old drawer is gone: the group is now just the system.
+  assert.equal(i18n.BUILTIN.en.set_grp_rest, "System");
+});
+
+// --- one bundled file instead of 87 ---------------------------------------------------------------
+test("the language files are found whether the panel is bundled or not", async () => {
+  const i18n = await import(LIB + "i18n.js");
+  const panelSrc = readFileSync(new URL("../custom_components/hauspanel/frontend/hauspanel.js", import.meta.url), "utf8");
+  // Unbundled, i18n.js sits in lib/ and "./lang/" is right. In one bundled file it sits a floor
+  // higher, and the same path would point into the void - the one dynamic import in the panel.
+  assert.equal(i18n.currentLangBase(), "./lang/");
+  i18n.setLangBase("/hauspanel_static/x/lib/lang/");
+  assert.equal(i18n.currentLangBase(), "/hauspanel_static/x/lib/lang/");
+  i18n.setLangBase("");
+  assert.equal(i18n.currentLangBase(), "./lang/", "nichts faellt auf den Standard zurueck");
+  // The panel says where they are, from its own address: that holds either way.
+  assert.match(panelSrc, /setLangBase\(new URL\("\.\/lib\/lang\/", import\.meta\.url\)\.href\);/);
+});
+
+
+test("A204: the settings do not repeat what edit mode already does", () => {
+  const fe = new URL("../custom_components/hauspanel/frontend/", import.meta.url);
+  const setSrc = readFileSync(new URL("lib/settings.js", fe), "utf8");
+  // Home cards and the tabs at the bottom are hidden by pointing at them, with a minus.
+  assert.doesNotMatch(setSrc, /visible_tabs/);
+  assert.doesNotMatch(setSrc, /home_cards/);
+  // That is only allowed to be true while edit mode can bring them back - otherwise hiding one
+  // would be a one-way door, and the settings were the only way through it.
+  const layouts = readFileSync(new URL("lib/layouts.js", fe), "utf8");
+  assert.match(layouts, /openHidden\(container, hidden, t\("tab_home"\)\)/);
+  const panel = readFileSync(new URL("../custom_components/hauspanel/frontend/hauspanel.js", import.meta.url), "utf8");
+  assert.match(panel, /openHidden\("dock", tabs\.hidden, t\("navigation"\)\)/);
+  // And the keys nobody says any more are gone from every language, not just from English.
+  for (const f of ["lib/i18n.js", "lib/lang/fr.js", "lib/lang/ru.js", "lib/lang/tr.js"]) {
+    const s = readFileSync(new URL(f, fe), "utf8");
+    assert.doesNotMatch(s, /visible_tabs:|home_cards:/);
+  }
+});
+
+
+test("A205: no switch in the settings for what you can point at, no signpost to the next room", () => {
+  const setSrc = readFileSync(new URL("../custom_components/hauspanel/frontend/lib/settings.js", import.meta.url), "utf8");
+  // A status chip is taken off Home where it sits, in edit mode, and comes back the same way.
+  assert.doesNotMatch(setSrc, /toggleSwitch\(cats\[k\]/);
+  // What a chip can be asked beyond being there stays - and says which chip it belongs to.
+  assert.match(setSrc, /hp-chip-opts-head/);
+  // "Who may change anything" stands with the rest of the access rules, not on System.
+  assert.match(setSrc, /add\("access", section\(t\("lock_label"\)/);
+  assert.doesNotMatch(setSrc, /add\("system", section\(t\("lock_label"\)/);
+  // No row whose only job is to open a page that is already in the list.
+  assert.doesNotMatch(setSrc, /set_tab_access"\), row\(t\("rules_title"\)/);
+  // Suggestions are not settings: they sit at the end of System instead of on top of Home.
+  assert.match(setSrc, /\(groups\.system \|\|= \[\]\)\.push\(section\(t\("hints_title"\)/);
+  assert.match(setSrc, /\(groups\.system \|\|= \[\]\)\.push\(section\(t\("intg_title"\)/);
+  assert.doesNotMatch(setSrc, /groups\.home \|\|= \[\]/);
 });

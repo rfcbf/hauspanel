@@ -311,7 +311,9 @@ ha-icon.hp-ic { --mdc-icon-size: 20px; display: inline-flex; flex: none; }
 .hp-camwall { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .hp-camwall.n1 { grid-template-columns: minmax(0, 1fr); }
 @container (min-width: 1100px) { .hp-camwall.n3, .hp-camwall.n4 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (max-width: 560px) { .hp-camwall { grid-template-columns: minmax(0, 1fr); } }
+/* One column only where two would really be too narrow. A folding phone is about 430 px wide
+   here and shows two cameras of 207 px side by side, where a normal phone keeps one. */
+@container (max-width: 430px) { .hp-camwall { grid-template-columns: minmax(0, 1fr); } }
 .hp-camcard { --ar: 1.7778; position: relative; border-radius: var(--hp-radius, 18px); overflow: hidden; background: #0d080b; aspect-ratio: var(--ar); cursor: pointer; border: 1px solid var(--hp-border); }
 .hp-camcard.unavail { opacity: .5; }
 .hp-camcard-view { position: absolute; inset: 0; }
@@ -918,6 +920,34 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-sheet.settings .hp-sheet-sub { color: var(--hp-sub); }
 .hp-sheet.settings .hp-sheet-body { padding: 10px 28px 28px; display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 24px; overflow: hidden; }
 .hp-set-nav { display: flex; flex-direction: column; gap: 2px; }
+/* The settings in the style of a phone settings app: areas grouped in rounded cards, each row
+   with its symbol, its name and what is set, and a chevron into it. */
+.hp-set-ghdr { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--hp-sub); padding: 14px 6px 7px; }
+.hp-set-card { background: var(--hp-glass); border: 1px solid var(--hp-border); border-radius: 14px; overflow: hidden; }
+.hp-set-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px 0 0; color: var(--hp-text); font-size: 15.5px; text-align: left; }
+.hp-set-tile { width: 29px; height: 29px; border-radius: 8px; display: grid; place-items: center; flex: none; margin-left: 11px; color: #141114; }
+.hp-set-tile ha-icon { --mdc-icon-size: 17px; }
+.hp-set-item-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hp-set-item-val { margin-left: auto; font-size: 14px; color: var(--hp-sub); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.hp-set-item-go { margin-left: auto; color: var(--hp-faint); --mdc-icon-size: 19px; flex: none; }
+.hp-set-item-val + .hp-set-item-go { margin-left: 4px; }
+.hp-set-item.active { background: var(--hp-glass-2); }
+.hp-set-isep { height: 1px; background: var(--hp-border); margin-left: 52px; }
+.hp-set-gft { font-size: 12.5px; line-height: 1.35; color: var(--hp-sub); margin: 7px 6px 0; }
+/* The list is a flex column: without this its cards shrink to fit the window instead of
+   overflowing it, so nothing scrolls and every row is squashed. On a short screen (an iPhone
+   Duo, where the side status bar takes 164px off the top) that crushed six rows into 131px. */
+.hp-set-ghdr, .hp-set-card, .hp-set-gft { flex: none; }
+/* A folded block: its heading stays, its rows wait. */
+.hp-set-block.folded > .hp-set-section, .hp-set-block.folded > .hp-set-hint { display: none; }
+.hp-set-head[role="button"] { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px; }
+.hp-set-fold-go { margin-left: auto; color: var(--hp-faint); --mdc-icon-size: 20px; transition: transform .15s; }
+.hp-set-block.folded .hp-set-fold-go { transform: rotate(-90deg); }
+/* The bar over a page on a phone: back to the list, and the name of the page. */
+.hp-set-bar { display: flex; align-items: center; gap: 8px; padding: 2px 16px 10px; border-bottom: 1px solid var(--hp-border); flex: none; }
+.hp-set-bar > b { margin: 0 auto; font-size: 16px; font-weight: 600; padding-right: 60px; }
+.hp-set-back { display: flex; align-items: center; gap: 2px; color: var(--hp-accent); font-size: 16px; }
+.hp-set-back ha-icon { --mdc-icon-size: 22px; }
 .hp-set-pane { overflow-y: auto; scrollbar-width: none; padding-bottom: 30px; }
 .hp-set-section { border-radius: 22px; background: var(--hp-glass); border: 1px solid var(--hp-border); padding: 18px 20px; margin-bottom: 14px; }
 .hp-set-section > .hp-group-label:first-child { margin-top: 0; }
@@ -941,6 +971,13 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
    the class is-locked instead, so it stays tappable (#121). */
 .hp-toggle.locked, .locked { opacity: .45; pointer-events: none; }
 .hp-set-title { font-weight: 500; font-size: 15px; margin: 14px 0 2px; }
+/* A section in a page: its heading outside, its rows in one rounded card with hairlines
+   between them, so a long page reads as a few blocks instead of one stream. */
+.hp-set-section.hp-ios { background: none; border: 0; padding: 0; margin: 16px 0 0; }
+.hp-set-section.hp-ios > h3, .hp-set-section.hp-ios > .hp-set-sec-title { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--hp-sub); font-weight: 500; margin: 0 6px 7px; }
+.hp-set-section.hp-ios > .hp-set-rows { background: var(--hp-glass); border: 1px solid var(--hp-border); border-radius: 14px; padding: 0 14px; }
+.hp-set-section.hp-ios > .hp-set-rows > .hp-set-row + .hp-set-row { border-top: 1px solid var(--hp-border); }
+.hp-set-section.hp-ios > .hp-muted { margin: 7px 6px 0; padding: 0; }
 .hp-set-title + small { display: block; color: var(--hp-sub); font-size: 12.5px; margin-bottom: 10px; }
 .hp-preview { display: flex; justify-content: center; padding: 6px 0 14px; }
 .hp-preview .hp-tile { width: 170px; height: 128px; cursor: default; }
@@ -981,7 +1018,8 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
   .hp-rooms .hp-room-nav .hp-nav-floor { display: none; }
   .hp-layout-sidebar { grid-template-columns: var(--hp-side-w, 250px) minmax(0, 1fr); gap: 18px; }
   .hp-sheet.settings .hp-sheet-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .hp-set-nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .hp-sheet.settings .hp-sheet-body.set-root { grid-template-rows: minmax(0, 1fr); }
+  .hp-sheet.settings .hp-sheet-body.set-root .hp-set-nav { overflow-y: auto; }
   .hp-cal-layout { grid-template-columns: 1fr; }
 }
 @container (max-width: 640px) {
@@ -1863,13 +1901,16 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-sheet.settings .hp-sheet-title { font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
 .hp-sheet.settings .hp-sheet-sub { color: rgba(238,242,246,.55); font-size: 13px; }
 .hp-sheet.settings .hp-sheet-body { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-.hp-set-nav { display: flex; flex-direction: row; gap: 4px; padding: 10px 22px 12px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid rgba(255,255,255,.07); flex: none; }
-.hp-set-tab { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1 1 0; min-width: 78px; padding: 8px 6px 7px; border-radius: 16px; color: rgba(238,242,246,.7); font-size: 12px; font-weight: 500; flex: none; }
-.hp-set-tab-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); transition: .15s; }
-.hp-set-tab-ic ha-icon { --mdc-icon-size: 20px; }
-.hp-set-tab-label { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hp-set-tab.active { background: rgba(255,255,255,.07); color: #fff; }
-.hp-set-tab.active .hp-set-tab-ic { background: var(--c); color: #fff; box-shadow: 0 6px 16px color-mix(in srgb, var(--c) 45%, transparent); }
+/* The list of areas. On a phone it is the first page and fills the window; wider, it stands at
+   the side (see the 1100px block below) and marks the page that is open. */
+.hp-set-nav { display: flex; flex-direction: column; gap: 0; padding: 4px 16px 24px; overflow-y: auto; scrollbar-width: none; flex: 1 1 auto; min-height: 0; }
+.hp-sheet.settings .hp-set-card { background: rgba(255,255,255,.055); border-color: rgba(255,255,255,.09); }
+.hp-sheet.settings .hp-set-item { color: #eef2f6; }
+.hp-sheet.settings .hp-set-ghdr, .hp-sheet.settings .hp-set-gft { color: rgba(238,242,246,.55); }
+.hp-sheet.settings .hp-set-item-val { color: rgba(238,242,246,.5); }
+.hp-sheet.settings .hp-set-isep { background: rgba(255,255,255,.09); }
+.hp-sheet.settings .hp-set-bar { border-color: rgba(255,255,255,.08); padding: 4px 18px 12px; }
+.hp-sheet.settings .hp-set-back { color: #6cc7b2; }
 .hp-set-pane { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 6px 28px 36px; }
 .hp-set-pane > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 .hp-set-block { margin-top: 18px; }
@@ -1886,9 +1927,6 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-sheet.settings .hp-set-label small { color: rgba(238,242,246,.5); }
 .hp-sheet.settings .hp-layout-opt { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.08); }
 .hp-sheet.settings .hp-layout-opt.active, .hp-sheet.settings .hp-bg-opt.active { border-color: #fff; }
-.hp-sheet.settings .hp-set-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-.hp-sheet.settings .hp-set-tab { min-width: 0; }
-.hp-sheet.settings .hp-set-tab-label { white-space: normal; text-align: center; line-height: 1.2; }
 .hp-cardpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 8px; margin: 6px 0 4px; }
 .hp-cardpick-opt { height: 40px; border-radius: 11px; position: relative; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); transition: transform .12s; }
 .hp-cardpick-dot { position: absolute; left: 7px; top: 7px; width: 10px; height: 10px; border-radius: 4px; background: var(--hp-accent); }
@@ -1963,10 +2001,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
   .hp-backdrop:has(.hp-sheet.settings) { padding: 40px; }
   .hp-sheet.settings { width: min(1240px, 100%); height: min(940px, 100%); }
   .hp-sheet.settings .hp-sheet-body { flex-direction: row; }
-  .hp-sheet.settings .hp-set-nav { display: flex; flex-direction: column; gap: 2px; width: 230px; padding: 12px 12px 20px 18px; overflow-y: auto; overflow-x: hidden; border-bottom: 0; border-right: 1px solid rgba(255,255,255,.07); }
-  .hp-sheet.settings .hp-set-tab { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 7px 10px; font-size: 14px; border-radius: 14px; }
-  .hp-sheet.settings .hp-set-tab-ic { width: 34px; height: 34px; border-radius: 11px; flex: none; }
-  .hp-sheet.settings .hp-set-tab-label { text-align: left; white-space: normal; line-height: 1.25; }
+  .hp-sheet.settings .hp-set-nav { width: 300px; flex: none; padding: 6px 14px 24px 18px; overflow-x: hidden; border-right: 1px solid rgba(255,255,255,.07); }
   .hp-set-pane { padding: 14px 40px 44px; }
   .hp-set-pane > * { max-width: 860px; }
 }
@@ -1974,8 +2009,7 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
   .hp-backdrop:has(.hp-sheet.settings) { padding: 0; }
   .hp-sheet.settings { width: 100%; height: 100%; border-radius: 0; border: 0; }
   .hp-sheet.settings .hp-sheet-head { padding: max(18px, env(safe-area-inset-top)) 16px 4px 20px; }
-  .hp-set-nav { padding: 8px 12px 10px; }
-  .hp-sheet.settings .hp-set-nav { grid-auto-columns: 76px; }
+  .hp-set-nav { padding: 2px 14px 28px; }
   .hp-set-pane { padding: 4px 16px 40px; }
   /* A choice of two or three buttons goes below its label, in full width. */
   .hp-set-row:has(> .hp-seg) { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -2830,6 +2864,21 @@ a.hp-parcel-row { color: inherit; text-decoration: none; }
 /* Someone in the room (presence) on room cards and rows */
 .hp-presence { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(92,200,121,.22); color: #8fe0b4; flex: none; --mdc-icon-size: 14px; }
 .hp-presence[hidden] { display: none; }
+
+/* The room's cameras in its popup: a row of small live pictures, scrolled sideways when there are
+   more than fit. Each keeps 16:9, so a row of them stays a straight line (A208). */
+.hp-rp-cams { display: flex; gap: 8px; margin: 10px 0 2px; overflow-x: auto; scrollbar-width: none; align-items: center; }
+.hp-rp-cams::-webkit-scrollbar { display: none; }
+.hp-rp-cams[hidden] { display: none; }
+.hp-rp-cam { position: relative; flex: none; width: 150px; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
+  background: rgba(0,0,0,.35); cursor: pointer; }
+.hp-rp-cam .hp-live-wrap, .hp-rp-cam .hp-cam-live, .hp-rp-cam video, .hp-rp-cam img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hp-rp-cam-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 8px 4px; font-size: 11px; color: #fff;
+  background: linear-gradient(transparent, rgba(0,0,0,.55)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-rp-cam .hp-edit-minus { top: 4px; right: 4px; }
+/* What a camera saw, when it was not a person: not the green that means someone is here (A207). */
+.hp-presence.seen-car, .hp-presence.seen-animal { background: rgba(240,180,41,.22); color: #f0c35c; }
+.hp-card.lit .hp-presence.seen-car, .hp-card.lit .hp-presence.seen-animal { background: rgba(176,122,16,.16); color: #a4780f; }
 .hp-card.lit .hp-presence { background: rgba(46,140,118,.16); color: #2e8c76; }
 .hp-ph-room > .hp-presence, .hp-ph-room-top > .hp-presence { margin-left: auto; }
 .hp-ph-room-top > .hp-presence + .hp-power { margin-left: 6px; }
@@ -3321,6 +3370,8 @@ a.hp-parcel-row { color: inherit; text-decoration: none; }
 .hp-nv-name { position: absolute; left: 10px; bottom: 8px; font-size: 13px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
 .hp-nv-small { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .hp-nv-cam.small { aspect-ratio: 16 / 9; border-radius: 12px; }
+/* The still behind a large camera: it steps aside as soon as the live picture really runs. */
+.hp-nv-cam .hp-nv-still.gone { display: none; }
 .hp-nv-cam.small .hp-nv-name { font-size: 11px; }
 .hp-nv-bottom { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
 .hp-nv-things { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; min-width: 0; }
@@ -3517,7 +3568,19 @@ a.hp-parcel-row { color: inherit; text-decoration: none; }
 :host(.rail-left) .duo-hero { left: calc(var(--duo-gap, var(--hp-sa-l)) + 4px - var(--duo-edge, 0px)); }
 .duo-hero > * { position: absolute !important; left: 50%; top: 50%; translate: -50% -50%; margin: 0 !important; flex: none; }
 .duo-hero > .duo-only { display: block; }
-.duo-hero > .hp-sec-ring.duo-only { display: grid; width: 128px; height: 128px; }
+/* Both stand on the floor of the square, so they end level with the two lines of the name next to
+   them instead of floating a finger's width above. */
+.duo-hero > .hp-gate-frame, .duo-hero > .hp-ov-sun { top: auto; bottom: 0; translate: -50% 0; }
+.duo-hero > .hp-gate-frame { transform-origin: center bottom; }
+.duo-hero > .hp-sec-ring.duo-only { display: grid; width: 140px; height: 140px; scale: .9; }
+/* Shades: next to the status bar the sun's arc is a card of its own. Squeezed into the square from
+   its band shape it was a thin stripe with writing too small to read. */
+.duo-hero > .hp-ov-sun { width: 140px; height: 88px; border-radius: 18px; align-self: auto; margin-left: 0; }
+.duo-hero > .hp-ov-sun small { left: 12px; right: 12px; top: 8px; font-size: 11px; }
+.duo-hero > .hp-ov-sun b { left: 12px; right: auto; top: auto; bottom: 7px; font-size: 13px; font-weight: 600; }
+/* The arc is drawn 340 x 150 and stretched to fill, so in a square its sun turned into an
+   upright egg. At this height the two sides scale alike and the sun is round again. */
+.duo-hero > .hp-ov-sun svg { inset: auto 0 auto 0; top: 50%; height: 62px; translate: 0 -50%; }
 /* Where the picture came from closes up. */
 .hp-rp-hero2.duo-from { grid-template-columns: minmax(0, 1fr); }
 /* Security: the ring with the closed doors and windows, only next to the status bar. */
@@ -3652,6 +3715,103 @@ a.hp-parcel-row { color: inherit; text-decoration: none; }
 .hp-backdrop.hp-cols .hp-wx-card .hp-wx-day { grid-template-columns: 38px 40px 22px minmax(0, 1fr) 22px; gap: 5px; font-size: 13px; padding: 2px; }
 .hp-backdrop.hp-cols .hp-wx-card .hp-wx-day + .hp-wx-day { border-top: 0; }
 
+/* ---- a short, wide phone (a folding one above all) --------------------------------------------
+   It is as wide as a small tablet but much shorter, so a head built for a tall phone eats a third
+   of the screen before anything of the screen itself shows. */
+.hp-ph-bar .hp-ph-h1 { margin: 0 2px; flex: 1; min-width: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 620px) {
+  /* The gate's own picture says enough at two thirds of the size; the two words next to it did not
+     need a hundred and forty pixels of the screen. */
+  .hp-gate-hero { padding: 10px 12px; gap: 12px; margin-bottom: 8px; }
+  .hp-gate-frame { width: 96px; height: 70px; }
+  .hp-gate-frame.gate { width: 104px; height: 60px; }
+  .hp-gate-inside { --mdc-icon-size: 32px; }
+  .hp-gate-hero .hp-app-eta { font-size: 13px; }
+  /* The sun's arc becomes a small card on the right instead of a band over the whole width, so the
+     rooms start three quarters of a screen higher. */
+  .hp-ov-sun { width: 196px; height: 58px; align-self: flex-end; margin-left: auto; }
+  .hp-ov-sun small { left: 12px; top: 9px; font-size: 11px; }
+  .hp-ov-sun b { left: 12px; right: auto; top: 29px; font-size: 12px; }
+}
+/* The security screen on a short phone: nine cameras came to a finger's width more than the screen
+   has, so the space between its parts gives way before the pictures do. */
+@media (max-height: 900px) {
+  .hp-root.layout-phone .hp-secview { gap: 10px; }
+  .hp-root.layout-phone .hp-secview-label { margin-top: 0; }
+  .hp-root.layout-phone .hp-camwall { gap: 9px; }
+}
+
+/* The security popup on a phone: it scrolls, so every block gives up a little of its air. */
+@media (max-width: 620px) {
+  .hp-sheet.ov-sec .hp-ov-banner { padding: 8px 12px; margin-bottom: 4px; }
+  .hp-sheet.ov-sec .hp-ov-modes { margin-top: 2px; }
+  .hp-sheet.ov-sec .hp-ov-list-rows { gap: 5px; }
+  .hp-sheet.ov-sec .hp-label { margin-top: 6px; }
+  .hp-backdrop.duo-page .hp-sheet-body { padding-left: 16px; padding-right: 16px; padding-bottom: 6px; }
+}
+
+/* The three alarm buttons of the security popup, on a phone. */
+@media (max-width: 620px) {
+  /* Off / Home / Away: the popup was a few pixels too tall, and these three are the tallest thing
+     in it that nobody reads twice. */
+  .hp-sheet.ov-sec .hp-ov-mode { padding: 5px 6px; font-size: 12.5px; --mdc-icon-size: 17px; }
+}
+
+/* A sideways pull in a popup feels like a bug, because nothing in it is ever wider than the screen:
+   it is the browser rubber-banding, and on a phone a stray thumb finds it easily. Forbidden here at
+   every level the panel owns, so a horizontal swipe does nothing instead of nearly something. */
+:host, .hp-root, .hp-backdrop, .hp-sheet, .hp-sheet-body, .hp-layout { overscroll-behavior-x: none; }
+.hp-sheet, .hp-backdrop { overflow-x: hidden; }
+
+/* The search over every setting, at the top of the list (on a phone its own page, on anything wider
+   the column at the side). Every row of every page exists before a page is opened, so a hit points
+   at the very element the page will show. */
+.hp-set-qbox { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin: 2px 0 14px; border-radius: 12px; background: var(--hp-glass); border: 1px solid var(--hp-border); }
+.hp-set-qic { color: var(--hp-sub); flex: none; }
+.hp-set-q { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--hp-text); font: inherit; font-size: 15px; }
+.hp-set-q::placeholder { color: var(--hp-faint); }
+.hp-set-q::-webkit-search-cancel-button, .hp-set-q::-webkit-search-decoration { display: none; }
+.hp-set-qx { display: grid; place-items: center; color: var(--hp-sub); flex: none; --mdc-icon-size: 18px; }
+.hp-set-qx[hidden] { display: none; }
+/* The row a hit led to says so for a moment, then goes quiet again. */
+.hp-set-hit { border-radius: 12px; animation: hp-set-hit 1.8s ease-out; }
+@keyframes hp-set-hit { 0%, 55% { background: rgba(237,185,75,.22); } 100% { background: transparent; } }
+
+/* The band the side status bar reserves is 164 px tall whatever stands in it. On the security
+   screen the state fills it instead of standing below it, and keeps clear of the bar sideways. */
+/* The name of the chip above its options: a heading, not something to switch. */
+.hp-chip-opts-head { padding-bottom: 2px; }
+.hp-chip-opts-head .hp-set-label { color: var(--hp-sub); font-size: 13px; }
+
+.hp-ph-band { margin-top: 10px; }
+/* The head keeps 164 px free beside the side status bar; what little the band uses would otherwise
+   leave the rest as a hole above the list. The band takes the space and sits in the middle of it. */
+:host(.rail-right) .hp-root.layout-phone .hp-header,
+:host(.rail-left) .hp-root.layout-phone .hp-header { display: flex; flex-direction: column; }
+:host(.rail-right) .hp-root.layout-phone .hp-ph-band,
+:host(.rail-left) .hp-root.layout-phone .hp-ph-band { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
+.hp-ph-band > * { margin: 0; }
+:host(.rail-right) .hp-root.layout-phone .hp-ph-band { padding-right: var(--hp-sa-r); }
+:host(.rail-left) .hp-root.layout-phone .hp-ph-band { padding-left: var(--hp-sa-l); }
+
+/* A screen's own slim row, once it sits in the band: it keeps its shape there, whatever the page
+   around it would have done with it. */
+.hp-ph-band > .hp-en-bar-top { flex-direction: row; align-items: center; margin-top: 0; padding-top: 0; border-top: 0; }
+.hp-ph-band > .hp-rooms-views { justify-content: flex-start; }
+/* The phone's own view switcher is hidden outside edit mode; in the band it is the point. */
+.hp-ph-band > .hp-ph-views { display: flex; justify-content: flex-start; margin: 0; }
+
+/* Rooms: a chip per floor, and what is lit. The strip scrolls sideways when a house has many floors. */
+.hp-ph-floorbar { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.hp-ph-floorbar::-webkit-scrollbar { display: none; }
+.hp-ph-fchip { height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: var(--hp-glass-2); color: var(--hp-sub);
+  font-family: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.hp-ph-fchip.active { background: var(--hp-active); color: var(--hp-active-text); }
+.hp-ph-lit { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; margin-left: auto; border: 0; border-radius: 999px;
+  background: var(--hp-glass-2); color: var(--hp-text); font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.hp-ph-lit[hidden] { display: none; }
+.hp-ph-lit ha-icon { --mdc-icon-size: 18px; color: var(--hp-warm, #f0b429); }
+
 `;
 
 /** The font has to be declared on the page itself; shadow roots ignore @font-face. */
@@ -3664,6 +3824,7 @@ export function loadFont(baseUrl) {
   const ext = baseUrl.replace("outfit-latin.woff2", "outfit-latin-ext.woff2");
   style.textContent = `@font-face { font-family: "HP Outfit"; font-style: normal; font-weight: 200 700; font-display: swap; src: url("${baseUrl}") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "HP Outfit"; font-style: normal; font-weight: 200 700; font-display: swap; src: url("${ext}") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
 `;
   document.head.append(style);
 }

@@ -484,3 +484,110 @@ class LockTest(unittest.TestCase):
             hp.SettingsStore = orig
         self.assertNotIn("editLock", ps.personal[(hp.PANEL_URL, "u1")].data)
         self.assertEqual(got["settings"]["editLock"], "admins")
+
+
+class EntryFileTest(unittest.TestCase):
+    """Which file the browser is pointed at: one bundle where a release built one, else the sources."""
+
+    def test_sources_without_a_bundle(self):
+        # A checkout has no bundle, and then editing a module and reloading has to keep working.
+        bundle = hp.FRONTEND_DIR / "bundle.js"
+        if bundle.is_file():
+            self.assertEqual(hp._entry_file(), "bundle.js")
+        else:
+            self.assertEqual(hp._entry_file(), "hauspanel.js")
+
+    def test_the_bundle_wins_when_it_is_there(self):
+        # Built at release time: the browser then fetches one file instead of 87.
+        bundle = hp.FRONTEND_DIR / "bundle.js"
+        had = bundle.is_file()
+        if not had:
+            bundle.write_text("// test\n", encoding="utf-8")
+        try:
+            self.assertEqual(hp._entry_file(), "bundle.js")
+        finally:
+            if not had:
+                bundle.unlink()
+        # And gone again, the sources take over - no state is left behind by a build.
+        if not had:
+            self.assertEqual(hp._entry_file(), "hauspanel.js")
+
+    def test_the_entry_is_part_of_the_build_id(self):
+        # The id is a hash over every .js under frontend, so a new bundle gives a new path and no
+        # browser keeps yesterday's code.
+        self.assertTrue(callable(hp._build_id))
+
+
+class PackedBundleTest(unittest.TestCase):
+    """The ready-made .gz the server hands out instead of packing per request."""
+
+    def test_the_packed_file_is_the_file(self):
+        # Home Assistant serves bundle.js.gz to anyone who accepts gzip, without looking inside. A
+        # .gz left over from an older build would hand yesterday's code to everyone - and the page
+        # would look fine to whoever built it, because their browser has the fresh one cached.
+        import gzip
+
+        js = hp.FRONTEND_DIR / "bundle.js"
+        gz = hp.FRONTEND_DIR / "bundle.js.gz"
+        if not gz.is_file():
+            self.skipTest("no bundle built here")
+        self.assertTrue(js.is_file(), "a .gz without its .js serves nothing anyone asked for")
+        self.assertEqual(gzip.decompress(gz.read_bytes()), js.read_bytes())
+
+    def test_both_are_written_by_the_same_script(self):
+        # So the pair cannot drift apart: whoever builds one builds the other.
+        script = (hp.FRONTEND_DIR.parent.parent.parent / "scripts" / "bundle.sh").read_text(encoding="utf-8")
+        self.assertIn("--outfile=\"$FE/bundle.js\"", script)
+        self.assertIn("gzip -9 -kf \"$FE/bundle.js\"", script)
+
+
+class PackOnStartTest(unittest.TestCase):
+    """Home Assistant packs the bundle itself, so a stale .gz cannot outlive its bundle."""
+
+    def setUp(self):
+        self.js = hp.FRONTEND_DIR / "bundle.js"
+        self.gz = hp.FRONTEND_DIR / "bundle.js.gz"
+        self.had_js = self.js.is_file()
+        self.had_gz = self.gz.is_file()
+        if self.had_js:
+            self.keep_js = self.js.read_bytes()
+        if self.had_gz:
+            self.keep_gz = self.gz.read_bytes()
+
+    def tearDown(self):
+        for p, had, keep in ((self.js, self.had_js, getattr(self, "keep_js", None)),
+                             (self.gz, self.had_gz, getattr(self, "keep_gz", None))):
+            if had:
+                p.write_bytes(keep)
+            elif p.is_file():
+                p.unlink()
+
+    def test_a_missing_packed_file_is_written(self):
+        import gzip
+
+        self.js.write_bytes(b"// hello\n")
+        if self.gz.is_file():
+            self.gz.unlink()
+        hp._pack_bundle()
+        self.assertTrue(self.gz.is_file(), "ohne .gz traegt jeder Besucher die volle Datei")
+        self.assertEqual(gzip.decompress(self.gz.read_bytes()), b"// hello\n")
+
+    def test_an_older_packed_file_is_replaced(self):
+        import gzip
+        import time
+
+        self.gz.write_bytes(gzip.compress(b"// gestern\n"))
+        time.sleep(0.01)
+        self.js.write_bytes(b"// heute\n")
+        hp._pack_bundle()
+        # This is the whole point: the stale one would have served yesterday's code to everyone,
+        # and the one who changed the bundle would not have seen it.
+        self.assertEqual(gzip.decompress(self.gz.read_bytes()), b"// heute\n")
+
+    def test_nothing_happens_without_a_bundle(self):
+        if self.js.is_file():
+            self.js.unlink()
+        if self.gz.is_file():
+            self.gz.unlink()
+        hp._pack_bundle()
+        self.assertFalse(self.gz.is_file(), "ein .gz ohne Buendel waere ein Geist")

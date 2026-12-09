@@ -7,7 +7,7 @@ import { ruleOff } from "./rules.js";
 import { h, icon, formatNumber, formatTime, formatDate, bindTapHold, domainOf, entityName, isUnavailable, memo } from "./util.js";
 import { windowsOf, windowState, windowAjar, windowIcon } from "./windows.js";
 import { roomDoors, doorsOpen } from "./doors.js";
-import { isOn, roomPresence, roomHasContent, dedupeGroups, countedLights, trackedOf, roomClimateTemp, cardPicture, shownAreas, homeRoomKeys, roomHidden, hideMatcher } from "./model.js";
+import { isOn, roomPresence, camerasOf, presenceSkip, roomHasContent, dedupeGroups, countedLights, trackedOf, roomClimateTemp, cardPicture, shownAreas, homeRoomKeys, roomHidden, hideMatcher } from "./model.js";
 import { createTile, createSeparator, createScenePill } from "./tile.js";
 import { MEDIA, entityIcon, stateText, isShade, confirmFirst } from "./domains.js";
 import { watchSepRows, watchFavCols } from "./fit.js";
@@ -428,6 +428,28 @@ function favSize(ctx, el, key) {
   el.append(b);
 }
 
+/** The symbol and the word for what a room sees (A207). */
+export const PRESENCE_LOOK = {
+  person: ["mdi:account", "rp_motion_now"],
+  car: ["mdi:car", "rp_motion_car"],
+  animal: ["mdi:paw", "rp_motion_pet"],
+};
+
+/** The little badge on a room card, in the room list and on the phone. */
+export const presenceBadge = () => h("span", { class: "hp-presence", hidden: true, title: t("rp_motion_now") }, icon("mdi:account"));
+
+/** Show it or hide it, and let it say what is there. */
+export function setPresence(el, p) {
+  el.hidden = !p?.on;
+  if (!p?.on) return;
+  const [ic, word] = PRESENCE_LOOK[p.kind] || PRESENCE_LOOK.person;
+  el.classList.toggle("seen-car", p.kind === "car");
+  el.classList.toggle("seen-animal", p.kind === "animal");
+  el.title = t(word);
+  el.setAttribute("aria-label", t(word));
+  if (el.firstChild) el.firstChild.icon = ic;
+}
+
 function editMinus(ctx, container, key) {
   const b = h("button", { class: "hp-edit-minus", "aria-label": t("hide") }, icon("mdi:minus"));
   b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -470,7 +492,7 @@ function roomCard(ctx, area, container) {
   const dots = h("div", { class: "hp-dots" });
   const flame = h("span", { class: "hp-act small", hidden: true, title: t("heating_now") }, icon("mdi:fire"));
   // Someone in the room (presence sensor; motion only without one), for people who switched it on.
-  const pres = h("span", { class: "hp-presence", hidden: true, title: t("rp_motion_now") }, icon("mdi:account"));
+  const pres = presenceBadge();
   const temp = h("div", { class: "hp-roomcard-temp" }, pres, shadeInfo, flame, h("span", { class: "hp-temp-val" }));
   const name = roomName(ctx, area);
   // Icon and temperature on top; name, what is on and a bar per light below, the buttons bottom right.
@@ -514,7 +536,7 @@ function roomCard(ctx, area, container) {
       dots.replaceChildren(...[...sig].map((c) => h("i", { class: c === "1" ? "on" : "" })));
     }
     temp.lastChild.textContent = roomTemp(ctx, area);
-    pres.hidden = !(ctx.prefs?.roomMotion && roomPresence(hass, area, trackedOf(ctx))?.on);
+    setPresence(pres, ctx.prefs?.roomMotion ? roomPresence(hass, area, trackedOf(ctx), camerasOf(ctx), presenceSkip(ctx, area.id)) : null);
     flame.hidden = !area.tiles.some((id) => id.startsWith("climate.") && ["heating", "preheating"].includes(hass.states[id]?.attributes.hvac_action));
     const sh = shadeState(ctx, stats);
     shadeBtn.hidden = !sh;
@@ -1242,6 +1264,9 @@ export function onNowIds(ctx) {
 }
 
 /** Lights and sockets that are on right now, and appliances that run, as small pills. */
+/** Whether the Home screen shows "On now" at all (house setting onNow). On by default. */
+export const onNowShown = (s) => s?.onNow !== false;
+
 /** How many entries "On now" shows (house setting onNowMax, #129): automatic (6 narrow, 8 wide), 6, 10 or all. */
 export const ONNOW_MAX = ["auto", 6, 10, "all"];
 export function onNowLimit(setting, narrow) {
@@ -1304,7 +1329,8 @@ export function onNowBlock(ctx) {
 function homeBody(ctx, layout) {
   if (ctx.settings.s.homeStyle !== "favorites") return layout === "list" ? listOverview(ctx) : overview(ctx);
   const container = "home:favs";
-  return h("div", { class: "hp-home-fav" }, onNowBlock(ctx),
+  // Switched off, the favourites move up into its place.
+  return h("div", { class: "hp-home-fav" }, onNowShown(ctx.settings.s) ? onNowBlock(ctx) : null,
     h("div", { class: "hp-label hp-home-label" }, t("fav_title")),
     overview(ctx, { container, own: true, onAdd: () => openFavPicker(ctx, container) }));
 }
@@ -1859,7 +1885,7 @@ function roomsOverview(ctx, { sidebar = false } = {}) {
       if (mode === "cards") { box.append(roomCard(ctx, a, "rooms")); continue; }
       const sub = h("small");
       const power = h("button", { class: "hp-power", "aria-label": t("power") }, icon("mdi:power"));
-      const pres = h("span", { class: "hp-presence", hidden: true, title: t("rp_motion_now") }, icon("mdi:account"));
+      const pres = presenceBadge();
       const row = h("div", { class: `hp-card hp-ph-room ${mode === "compact" || mode === "fit" ? "mini" : ""}`, role: "button", tabindex: "0" },
         h("div", { class: "hp-tile-icon" }, icon(a.icon || "mdi:texture-box")), h("div", { class: "hp-ph-room-text" }, h("b", {}, a.name || t("other")), sub), pres, power);
       let stats;
@@ -1872,7 +1898,7 @@ function roomsOverview(ctx, { sidebar = false } = {}) {
         power.hidden = !stats.lights.length;
         const txt = [onText(stats), roomTemp(ctx, a)].filter(Boolean).join(" · ");
         if (sub.textContent !== txt) sub.textContent = txt;
-        pres.hidden = !(ctx.prefs?.roomMotion && roomPresence(ctx.hass, a, trackedOf(ctx))?.on);
+        setPresence(pres, ctx.prefs?.roomMotion ? roomPresence(ctx.hass, a, trackedOf(ctx), camerasOf(ctx), presenceSkip(ctx, a.id)) : null);
       };
       row.update();
       ctx.live.push(row);

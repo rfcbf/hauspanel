@@ -85,6 +85,9 @@ Installing the integration adds three entries to the Home Assistant sidebar. Eac
 - **Doorbell**: when it rings, wall tablets show the door camera full screen with a button to open the door (two taps).
 - **Baby monitor**: a camera full screen without a time limit, dimmed for the night, with room climate and movement over the last hours.
 - Cameras open full screen with a tap; swipe for the next one.
+- **Who is there, or what**: while someone is in a room, its card wears a small badge. A camera that tells a person from a car or an animal says which, so a car in the driveway no longer reads as somebody home. Which sensors a room listens to is yours to pick, in the room's own window.
+- **The room's cameras**: a room with cameras shows them in its window, small and live, and a tap opens one full screen. The stream runs while the window is open and stops when it closes. Which cameras a room shows is set in the same place.
+- **Night view** turns a wall tablet into a security screen at night: live cameras, the locks and the alarm. From sunset to sunrise, at times you set, or while a switch of yours is on. A tap brings Home back for two minutes.
 
 **Energy and devices**
 - **Energy page** from Home Assistant's energy settings: now, day, week, month, year, costs, solar, self-sufficiency, gas, home battery, biggest consumers.
@@ -97,6 +100,8 @@ Installing the integration adds three entries to the Home Assistant sidebar. Eac
 - *My own settings* gives one person their own arrangement of a panel.
 - Any panel can be made visible to administrators only.
 - **Lock changes**: Edit and the settings only for admins, or only with a PIN, against changes by accident on a family tablet.
+- **Phones that fold**: where the status bar runs down the side of the screen, HausPanel keeps clear of it and fills the band it reserves instead of leaving it empty - with the security state, the day-week-month buttons of the energy screen, or the rooms' view switcher. Popups have a fixed place there, each with its own picture next to the bar.
+- **Arrives in one piece**: the panel is delivered as a single file, ready-compressed. Over a connection that compresses nothing itself - a VPN, say - that is about 400 KB instead of 1.8 MB.
 - In English, German, French, Dutch, Spanish, Italian, Polish, Portuguese, Russian, Swedish and Turkish, following the language of Home Assistant.
 
 ## Popups for your devices
@@ -137,19 +142,26 @@ When HausPanel finds the matching integration, it gives the device its own popup
 
 ## Settings
 
-The gear at the top right opens the settings. Every tab starts with one line on what it is for, and the note below it says who a change applies to: this screen, you, or everyone.
+The gear at the top right opens the settings: a list of areas, grouped by what you are trying to change - this screen, this dashboard, what feeds them, and the system. Tap an area and its page opens; on a phone the list steps aside, on anything wider it stays at the side. Every page starts with one line on what it is for, and the note below says who a change applies to: this screen, you, or everyone. A long page starts folded, so it is a handful of headings instead of a wall of switches.
 
-| Tab | What you set there |
+**Search**: the field at the top looks through every setting there is, its name and its explanation, and says on which page each hit sits. A tap opens that page, unfolds the block the setting lives in and lights the row for a moment.
+
+What is only about being on screen or not - a status chip, a card on Home, a tab at the bottom - is not in here at all: you take it off where it sits, with the pencil, and the eye beside it brings it back. The settings keep what you cannot point at.
+
+| Area | What you set there |
 |---|---|
-| **Home** | Home style, which status chips show (including Waste), the cards on Home, date, weather and calendar in the header |
+| **Home** | Home style, what the status chips can be asked beyond being there (Waste, Energy), Christmas, notices, date, weather and calendar in the header |
 | **Rooms & devices** | What a tap on a room opens (room at a glance or the full page), motion in the room popup (just for you), scenes ask first, one tile for all shades of a room |
 | **Security** | Which doors, gates and locks are watched and in which order, when each may be open, the cameras (Security page for everyone, last movements just for you), the parts of the security popup, good night check, doorbell, baby monitor |
 | **Look** | Card colour, accent colour, background (it can follow the colour of the lights that are on), corners, glass, classic popups |
-| **This screen** | Layout, tile size, side panel, hide the Home Assistant sidebar, effects (lite mode for slow tablets), cameras per page |
-| **Navigation** | Which tabs show in the bar at the bottom, your own pages |
+| **Layout & tiles** | Layout, tile size, side panel, cameras per page |
+| **Screen & effects** | Hide the Home Assistant sidebar, effects (lite mode for older tablets), two-column popups |
+| **Night view** | When the screen turns into a security screen at night, which cameras show large, and the screensaver |
+| **Navigation** | Your own pages and the links on them |
 | **Calendar and weather** | Which calendars and lists, which weather source (Open-Meteo when you have none) |
 | **Hiding** | Single entities, text rules, device types, integrations |
-| **System** | Your own settings for this panel, back up and restore as a file, take settings from another panel (house settings or everything), open HausPanel first when Home Assistant starts, lock changes (admins only or a PIN), info for a bug report, the welcome window again |
+| **System** | Your own settings for this panel, back up and restore as a file, take settings from another panel (house settings or everything), open HausPanel first when Home Assistant starts, info for a bug report, the welcome window again |
+| **Access** | Who may change things here: everyone, admins only, or with a PIN |
 
 <table>
   <tr>

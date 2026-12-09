@@ -500,18 +500,57 @@ export const trackedDevices = (hass) =>
 /** The same, worked out once per update for every room that asks (see memo). */
 export const trackedOf = (ctx) => memo(ctx, "tracked", () => trackedDevices(ctx.hass));
 
+/** The camera devices, once per update - every room asks, and the registry is long. */
+export const camerasOf = (ctx) => memo(ctx, "cameras", () => cameraDevices(ctx.hass));
+
+/** The sensors a room was told not to count as presence (Customise → Presence). */
+export const presenceSkip = (ctx, areaId) => new Set(ctx.settings?.cont?.(`room:${areaId}:pres`)?.hidden || []);
+
+/** Every sensor a room could use for presence, in the order they are offered. */
+export function presenceSources(hass, area) {
+  return (area?.all || []).filter((id) => id.startsWith("binary_sensor.")
+    && ["occupancy", "presence", "motion"].includes(hass.states[id]?.attributes.device_class));
+}
+
+/**
+ * What a camera's detection sensor saw, from its entity id: an integration that can tell things
+ * apart makes one sensor per kind ("…_person_occupancy", "…_car_occupancy", "…_dog_occupancy").
+ * null for everything else, a camera's "all" sensor included - that one only says something moved.
+ */
+export function detectKind(id) {
+  if (/_(person|people|human)(_|$)/.test(id)) return "person";
+  if (/_(car|vehicle|truck|bus|motorcycle|bicycle)(_|$)/.test(id)) return "car";
+  if (/_(dog|cat|animal|pet|bird|horse)(_|$)/.test(id)) return "animal";
+  return null;
+}
+
+/** Person before car before animal: the badge shows the one that matters most. */
+const KIND_ORDER = ["person", "car", "animal"];
+
+/** Devices that carry a camera: their detections say what the camera sees, not who is in a room. */
+export const cameraDevices = (hass) =>
+  new Set(Object.values(hass.entities || {}).filter((e) => e.device_id && e.entity_id?.startsWith("camera.")).map((e) => e.device_id));
+
 /**
  * Is someone in this room? Presence and occupancy sensors count; when a room has one, plain motion sensors
  * there are left out (they drop off while you sit still, and are often the same device seen twice). Only a
  * room without them falls back to motion. { on, since, ids } or null when the room has no such sensor.
  */
-export function roomPresence(hass, area, tracked) {
+export function roomPresence(hass, area, tracked, cameras, skip) {
   const kind = (id) => hass.states[id]?.attributes.device_class;
   const live = (id) => hass.states[id] && !["unavailable", "unknown"].includes(hass.states[id].state);
   // Things that move around themselves (a car's "moving", a phone) are no sign of someone in the room:
   // a sensor whose device also has a device tracker doesn't count.
   const moving = tracked || trackedDevices(hass);
-  const bins = (area?.all || []).filter((id) => id.startsWith("binary_sensor.") && !moving.has(hass.entities?.[id]?.device_id));
+  // "Other" is not a place: it holds everything without an area. A camera's person, car, dog and cat
+  // detections would then decide for it, and a car on the street would read as someone in the room.
+  // In a real room they still count - a camera with an area is looking at that room (A206).
+  const cams = cameras || cameraDevices(hass);
+  const watching = area?.id === "_other" ? cams : null;
+  const bins = (area?.all || []).filter((id) => id.startsWith("binary_sensor.")
+    && !moving.has(hass.entities?.[id]?.device_id)
+    && !watching?.has(hass.entities?.[id]?.device_id)
+    && !skip?.has(id));
   // Fork da casa: as zonas do Frigate (porta de entrada, hall) são uma câmera vendo alguém passar, não um sensor
   // de presença do cômodo; contam junto com os de movimento. E um sensor de presença fora do ar (unknown)
   // não tira os de movimento do cômodo: vale o de presença que estiver respondendo.
@@ -521,7 +560,12 @@ export function roomPresence(hass, area, tracked) {
   if (!ids.length) return null;
   const on = ids.some((id) => hass.states[id].state === "on");
   const since = Math.max(...ids.map((id) => Date.parse(hass.states[id].last_changed || "") || 0));
-  return { on, since, ids };
+  // What is being seen right now (A207). Only a camera can say; a plain presence sensor means a
+  // person, and so does a camera sensor that does not name what it saw.
+  const seen = new Set(ids.filter((id) => hass.states[id].state === "on" && cams.has(hass.entities?.[id]?.device_id))
+    .map((id) => detectKind(id)).filter(Boolean));
+  const what = on ? (KIND_ORDER.find((k) => seen.has(k)) || "person") : null;
+  return { on, since, ids, kind: what };
 }
 
 /**

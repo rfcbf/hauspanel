@@ -690,7 +690,7 @@ export function openShadesOverview(ctx, { title, ids: all }, openClassic) {
   const hass = ctx.hass;
   // Only shades that report a state (a pool cover without one is no window).
   const ids = all.filter((id) => hass.states[id] && !["unknown", "unavailable"].includes(hass.states[id].state));
-  const sheet = openSheet(ctx, { title: t("shades"), subtitle: title, cls: "appliance ov-shades", duo: { page: true, hero: ".hp-ov-hero > .hp-pr-dial" }, actions: listButton(() => { sheet.close(); openClassic(); }) });
+  const sheet = openSheet(ctx, { title: t("shades"), subtitle: title, cls: "appliance ov-shades", duo: { page: true, hero: ".hp-ov-sun" }, actions: listButton(() => { sheet.close(); openClassic(); }) });
   const subEl = sheet.el.querySelector(".hp-sheet-sub") || h("div", { class: "hp-sheet-sub" });
   if (!subEl.isConnected) sheet.el.querySelector(".hp-sheet-titles").append(subEl);
 

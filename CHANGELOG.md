@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.38.0
+
+- **Who is there, or what**: the badge on a room card always showed a person. A camera that tells a person from a car from an animal now says which - a car in the driveway shows a car, in a quieter colour, and the room popup says so too. Only a camera can tell; an ordinary presence sensor still means a person.
+- **Which sensors speak for a room**: in the room's own *Customise* window, one row per camera. Switch one off and the room stops listening to it. Where three cameras watch the same gate, one of them can speak for the room and the other two keep to themselves.
+- **The room's cameras in its window**: a room with cameras shows them under the ring, small and live, and a tap opens one full screen. The stream runs while the window is open and stops when it closes. Which cameras show is picked in the same place.
+- **The settings lost what you can point at**: the switches for the cards on Home and for the tabs at the bottom are gone, and so are the twelve switches for the status chips. All of that is taken off where it sits, with the pencil, and the eye beside it brings it back - which is what the status chips always did. The settings keep what a chip can be asked beyond being there at all.
+- **Fewer rows, better placed**: *Who may change things here* moved to *Access*, where the other rules about that already were; the two lists of suggestions moved off the Home page to the end of *System*. All together the settings are a sixth shorter and ten switches lighter.
+- **iPhone Duo**: the Rooms screen uses the band beside the side status bar - a chip per floor that jumps to it and marks the one you are looking at, and, whenever something is lit, how many rooms and a tap to switch them off. What the band shows can be changed in *Settings -> Screen & effects*.
+- A hidden summary card was listed as `card:security` in the window that brings hidden things back; it now says what it is called. Bringing something back shows at once instead of at the next update.
+
+## 1.37.0
+
+- **Settings** are a list of areas now, the way a phone's own settings are: tap an area and its page opens, with a way back at the top. On anything wider the list stays at the side. Every page starts folded, so a long one is a handful of headings instead of a wall of switches.
+- **Search in the settings**: the field at the top of the list looks through every setting there is, its name and its explanation, and says on which page each hit sits. A tap opens that page, unfolds the block the setting lives in and lights the row for a moment.
+- **The areas are grouped** by what you are trying to change: this screen, this dashboard, content and devices (calendars, weather, and what HausPanel should leave alone), and the system. Calendars and hiding used to sit with the pages and in a drawer called "hiding and system", where nobody looked for them.
+- **On now** (*Settings → Home*) can be switched off now, not only counted. Off, the favourites move up into its place.
+- **Cameras**: a picture that froze is started over by itself instead of standing still until someone reloads the page - on a wall tablet, where nobody does, that was most of the time. One bad moment no longer keeps a camera on the slow fallback for good, and a stream is given a second try before the panel falls back at all. In the night view the last still stands behind the live picture while a stream starts, and a camera whose token has not arrived yet is no longer a black rectangle.
+- **iPhone Duo**: the band the side status bar reserves is used instead of standing empty. The security state, the energy screen's day-week-month buttons and the rooms' view switcher move up into it, so what follows starts a row higher; the name of a screen sits in the top bar; and cameras show two per row. The gate's door, the shades' sun and the security ring sit next to the status bar at a size that fits them.
+- **Popups** cannot be pulled sideways any more. Nothing in them is ever wider than the screen, so that pull never meant anything - it was the browser's rubber band, and a stray thumb found it easily.
+- **Loading is a lot quicker**: the panel arrives as one file instead of 87, and Home Assistant hands it out ready-compressed. Reached through a proxy that compresses anyway this changes little; reached directly - over a VPN, say - it is about 400 KB instead of 1.8 MB.
+
 ## 1.36.0
 
 - **iPhone Duo**: when the status bar sits on the side, the header buttons move next to it and the page starts below it, so nothing hides under it. Popups keep clear of the notch and the home bar on every iPhone.
