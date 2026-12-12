@@ -62,10 +62,20 @@ export function xmasOnNowFilter(hass, s) {
 export function xmasSection(hass, model, prefs, id) {
   const own = prefs.area?.[id];
   if (SECTIONS.includes(own)) return own;
-  const a = model?.areaById?.get(model.areaOf?.[id]);
+  const a = xmasArea(hass, model, id);
   // A floor called "Outside" or "Außen" counts too.
   if (a && a.id !== "_other") return isOutdoorRoom(a) || OUTSIDE.test(a.floor?.name || "") ? "out" : "in";
   return OUTSIDE.test(`${hass.states[id]?.attributes.friendly_name || ""} ${id}`) ? "out" : "other";
+}
+
+/**
+ * The room of a light (A226, #152): HausPanel's own model first, then Home Assistant's registry, the entity's
+ * own area before its device's. A light the model leaves out (hidden, or only in the registry) still has a room.
+ */
+export function xmasArea(hass, model, id) {
+  const byId = (aid) => (aid ? model?.areaById?.get(aid) : null);
+  const ent = hass?.entities?.[id];
+  return byId(model?.areaOf?.[id]) || byId(ent?.area_id) || byId(hass?.devices?.[ent?.device_id]?.area_id) || null;
 }
 
 /** The first Advent of a year: the fourth Sunday before Christmas Day. */
@@ -301,7 +311,7 @@ export function openChristmas(ctx) {
           tap();
         });
         const pw = powerOf(hs, id);
-        const roomOf = (x) => ctx.model?.areaById?.get(ctx.model.areaOf?.[x] || hs.devices?.[hs.entities?.[x]?.device_id]?.area_id)?.name || "";
+        const roomOf = (x) => xmasArea(hs, ctx.model, x)?.name || "";
         el.upd = (s) => {
           const st = s.states[id];
           const gone = !st || isUnavailable(st);

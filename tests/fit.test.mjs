@@ -232,3 +232,12 @@ test("duoClear: a Duo page that fits below the status bar stays below it, kept a
   assert.equal(duoClear({ page: true, need: 700, avail: 480, touched: true, was: true }), true);
   assert.equal(duoClear({ page: true, need: 200, avail: 480, touched: true, was: false }), false);
 });
+
+test("A237: room cards share the height that is left by the rows, never below the minimum", async () => {
+  const { roomRowHeight } = await import(LIB + "fit.js");
+  assert.equal(roomRowHeight(700, 2, { headH: 40, gap: 12 }), 324);
+  assert.equal(roomRowHeight(700, 1, { headH: 40, gap: 12 }), 660);
+  assert.equal(roomRowHeight(700, 4, { headH: 40, gap: 12 }), 156);
+  assert.equal(roomRowHeight(300, 4, { headH: 40, gap: 12 }), 96, "a low screen keeps the minimum");
+  assert.equal(roomRowHeight(700, 0, { gap: 12 }), 700, "nonsense counts as one row");
+});

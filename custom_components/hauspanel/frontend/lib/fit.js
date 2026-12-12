@@ -357,7 +357,18 @@ export const colsFor = (dev, view) => {
 
 export const fixedCols = (v) => (Number.isInteger(Number(v)) && Number(v) >= 2 && Number(v) <= 6 ? Number(v) : 0);
 
-export function fitToScreen(main, { editing = false, size = "auto", height = "normal", cols = "auto", colsRoom = cols, colsRooms = cols } = {}) {
+/**
+ * The height of a room card when the Rooms tab is set to a number of rows (A237, #160): the height that is left
+ * below the page's top and one floor heading, shared by the rows and the gaps between them. A floor with its
+ * pictures then fills one screen. Never below `min`, so a card keeps room for its name and buttons.
+ */
+export function roomRowHeight(avail, rows, { headH = 0, gap = 12, min = 96 } = {}) {
+  const n = Math.max(1, Math.round(Number(rows) || 1));
+  const h = (avail - headH - gap * (n - 1)) / n;
+  return Math.max(min, Math.floor(Number.isFinite(h) ? h : min));
+}
+
+export function fitToScreen(main, { editing = false, size = "auto", height = "normal", cols = "auto", colsRoom = cols, colsRooms = cols, roomRows = 0 } = {}) {
   const scroller = main.querySelector(".hp-side-main") || main.querySelector(".hp-layout");
   // The room list on the left reaches down to the bottom of the screen.
   if (scroller) scroller.style.setProperty("--hp-avail", `${scroller.clientHeight}px`);
@@ -372,6 +383,19 @@ export function fitToScreen(main, { editing = false, size = "auto", height = "no
     rooms.style.removeProperty("grid-template-columns");
     if (rooms.classList.contains("fit")) return fitRooms(scroller, rooms, fixed);
     if (fixed) rooms.style.gridTemplateColumns = `repeat(${fixed}, minmax(0, 1fr))`;
+    // A fixed number of rows of room cards (A237): their height from what is visible.
+    rooms.classList.remove("rowsfit");
+    rooms.style.removeProperty("--hp-roomcard-h");
+    const rows = Number(roomRows) || 0;
+    if (rows > 0 && rooms.classList.contains("cards")) {
+      const head = rooms.querySelector(".hp-rooms-floor");
+      const top = rooms.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      const gap = parseFloat(getComputedStyle(rooms).rowGap) || 12;
+      const pad = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+      const hgt = roomRowHeight(scroller.clientHeight - top - pad, rows, { headH: head ? head.getBoundingClientRect().height + gap : 0, gap });
+      rooms.style.setProperty("--hp-roomcard-h", `${hgt}px`);
+      rooms.classList.add("rowsfit");
+    }
     return undefined;
   }
   const energy = scroller?.querySelector(".hp-energy");

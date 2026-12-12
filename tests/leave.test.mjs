@@ -212,3 +212,23 @@ test("A145: leaving home lists a tilted window apart from an open one (#95)", as
   // Both still count toward "there is something to look at".
   assert.equal(it.count, 3);
 });
+
+test("A244: scripts, scenes and the vacuum picked by hand are actions: listed, not counted, run by their own service", async () => {
+  const { actionCall, isAction } = await import(LIB + "leave.js");
+  const hass = extraHouse();
+  hass.states["script.alarm_on"] = { entity_id: "script.alarm_on", state: "off", attributes: { friendly_name: "Alarm on" } };
+  hass.states["scene.away"] = { entity_id: "scene.away", state: "2026-12-01T10:00:00Z", attributes: { friendly_name: "Away" } };
+  hass.states["vacuum.robbi"] = { entity_id: "vacuum.robbi", state: "docked", attributes: { friendly_name: "Robbi" } };
+  hass.states["script.gone"] = { entity_id: "script.gone", state: "unavailable", attributes: {} };
+  const s = { leaveAdd: ["script.alarm_on", "scene.away", "vacuum.robbi", "script.gone"] };
+  const it = leaveItems(extraCtx(hass, s), hass);
+  assert.deepEqual(it.actions, ["script.alarm_on", "scene.away", "vacuum.robbi"]);
+  assert.deepEqual(it.extra, [], "an action is never something to switch off");
+  assert.equal(it.count, 2, "actions do not count on the chip");
+  assert.deepEqual(actionCall("script.alarm_on"), ["script", "turn_on"]);
+  assert.deepEqual(actionCall("scene.away"), ["scene", "turn_on"]);
+  assert.deepEqual(actionCall("vacuum.robbi"), ["vacuum", "start"]);
+  assert.equal(actionCall("switch.coffee"), null);
+  assert.ok(isAction("vacuum.robbi") && !isAction("switch.coffee"));
+  assert.deepEqual(extraIds(s), s.leaveAdd);
+});

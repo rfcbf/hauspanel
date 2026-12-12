@@ -291,9 +291,9 @@ export function photoFrame(ctx) {
  * A small media browser: open folders of the media sources and take one with "Use this folder".
  * done({ id, title }) gets the chosen folder.
  */
-export function openPhotoPicker(ctx, done) {
+export function openPhotoPicker(ctx, done, { clips = false, title } = {}) {
   const list = h("div", { class: "hp-add-list hp-photo-pick" });
-  const sheet = openSheet(ctx, { title: t("photos_pick"), cls: "tall" });
+  const sheet = openSheet(ctx, { title: title || t("photos_pick"), cls: "tall" });
   sheet.body.append(list);
   const path = [];
 
@@ -317,9 +317,11 @@ export function openPhotoPicker(ctx, done) {
       rows.push(h("div", { class: "hp-add-group" }, path.map((p) => p.title).join(" › ")));
     }
     if (id) {
-      const take = h("button", { class: "hp-add-row hp-photo-take", disabled: !photos.length },
-        h("div", { class: "hp-tile-icon" }, icon("mdi:image-multiple")),
-        h("div", { class: "hp-add-text" }, h("div", {}, t("photos_take")), h("small", {}, t("photos_count", { n: photos.length }))),
+      // Clips (A239): any folder will do, the newest day is found below it.
+      const take = h("button", { class: "hp-add-row hp-photo-take", disabled: !clips && !photos.length },
+        h("div", { class: "hp-tile-icon" }, icon(clips ? "mdi:filmstrip" : "mdi:image-multiple")),
+        h("div", { class: "hp-add-text" }, h("div", {}, t(clips ? "cam_clips_take" : "photos_take")),
+          h("small", {}, clips ? t("cam_clips_take_sub") : t("photos_count", { n: photos.length }))),
         icon("mdi:check"));
       take.addEventListener("click", () => { done({ id, title: r.title || path[path.length - 1]?.title || "" }); sheet.close(); });
       rows.push(take);

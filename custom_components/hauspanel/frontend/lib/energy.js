@@ -1,6 +1,6 @@
 // Energy page: what the house uses now, per day / week / month / year, what it costs, solar and the biggest consumers.
 // Everything comes from Home Assistant's own energy settings and long-term statistics.
-import { h, icon, formatNumber, formatDate, startOfDay, addDays } from "./util.js";
+import { h, icon, formatNumber, formatDate, startOfDay, addDays, firstWeekday } from "./util.js";
 import { t } from "./i18n.js";
 import { waterSources, waterPricePerLitre, toLitres, litresText, openWater } from "./water.js";
 import { meterReadings, readingText, readingLabel, openMeters } from "./meters.js";
@@ -229,8 +229,8 @@ function price(ctx, m) {
   return Number.isFinite(v) ? v : null;
 }
 
-/** Start, end, statistics period and bucket count for a range, shifted by `offset` steps into the past. */
-function span(range, offset) {
+/** Start, end, statistics period and bucket count for a range, shifted by `offset` steps into the past. The week starts on `firstDay` (Home Assistant's setting, #174). */
+export function span(range, offset, firstDay = 1) {
   const now = new Date();
   let start;
   let end;
@@ -241,7 +241,7 @@ function span(range, offset) {
     period = "hour";
   } else if (range === "week") {
     const d = startOfDay(now);
-    start = addDays(d, -((d.getDay() + 6) % 7) + offset * 7);
+    start = addDays(d, -((d.getDay() - firstDay + 7) % 7) + offset * 7);
     end = addDays(start, 7);
     period = "day";
   } else if (range === "month") {
@@ -318,12 +318,13 @@ function series(raw, id, buckets) {
 
 async function loadData(ctx, range, offset) {
   const src = sources(ctx);
-  const sp = span(range, offset);
+  const firstDay = firstWeekday(ctx.hass);
+  const sp = span(range, offset, firstDay);
   const ids = [...new Set([...src.meters.flatMap((m) => [m.from, m.to]).filter(Boolean), ...src.solar.map((s) => s.stat_energy_from), ...src.devices.map((d) => d.stat_consumption),
     ...src.battery.flatMap((b) => [b.from, b.to]).filter(Boolean)])];
   const now = new Date();
   // The current period is compared with the same stretch of time before it.
-  const prev = span(range, offset - 1);
+  const prev = span(range, offset - 1, firstDay);
   const prevEnd = offset === 0 ? new Date(prev.start.getTime() + (now - sp.start)) : prev.end;
   const mainIds = [...src.meters.map((m) => m.from), ...src.meters.map((m) => m.to).filter(Boolean), ...src.solar.map((s) => s.stat_energy_from),
     ...src.battery.flatMap((b) => [b.from, b.to]).filter(Boolean)];
@@ -681,7 +682,7 @@ export function energyView(ctx) {
     const my = ++seq;
     seg.querySelectorAll("button").forEach((b, i) => b.classList.toggle("active", RANGES[i] === st.range));
     nextB.disabled = st.offset >= 0;
-    title.textContent = rangeTitle(ctx, st.range, span(st.range, st.offset), st.offset);
+    title.textContent = rangeTitle(ctx, st.range, span(st.range, st.offset, firstWeekday(ctx.hass)), st.offset);
     body.classList.add("loading");
     let data;
     try {

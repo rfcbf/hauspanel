@@ -4,7 +4,7 @@ import { MEALS_KEY, mealsCard, mealCalendars } from "./meals.js";
 import { isLinkKey, linkOf, linkTile, linkList, linkSub, createLink } from "./links.js";
 import { fuelStations, fuelPrefs, fuelChipText, openFuel } from "./fuel.js";
 import { ruleOff } from "./rules.js";
-import { h, icon, formatNumber, formatTime, formatDate, bindTapHold, domainOf, entityName, isUnavailable, memo } from "./util.js";
+import { h, icon, formatNumber, formatTime, formatDate, bindTapHold, domainOf, entityName, isUnavailable, memo, climateCelsius, fmtState } from "./util.js";
 import { windowsOf, windowState, windowAjar, windowIcon } from "./windows.js";
 import { roomDoors, doorsOpen } from "./doors.js";
 import { isOn, roomPresence, camerasOf, presenceSkip, roomHasContent, dedupeGroups, countedLights, trackedOf, roomClimateTemp, cardPicture, shownAreas, homeRoomKeys, roomHidden, hideMatcher } from "./model.js";
@@ -27,7 +27,8 @@ import { carDevices, carName, carText, carTilePct, openCar } from "./car.js";
 import { poolDevices, openPool, poolSlots } from "./pool.js";
 import { openEnergyFlow, livePower } from "./energyflow.js";
 import { openLeave, leaveItems } from "./leave.js";
-import { classicPopups, openSecurityOverview, openLightOverview, openClimateOverview } from "./overviews.js";
+import { classicPopups, openSecurityOverview, openLightOverview, openClimateOverview, openMediaOverview } from "./overviews.js";
+import { playerLeads, mediaChipText } from "./media.js";
 import { openDoor } from "./door.js";
 import { heatPumps, heatPumpText, openHeatPump } from "./heatpump.js";
 import { wallboxes, wallboxText, wallboxLabel, openWallbox } from "./wallbox.js";
@@ -37,7 +38,7 @@ import { babyCamera, babyMotion, babyCry, babyAreaOf, openBaby } from "./baby.js
 import { doorbells } from "./doorbell.js";
 import { snapshotUrl } from "./camera.js";
 import { ago, since } from "./popkit.js";
-import { wasteSources, loadPickups, openWaste, whenText, chipPickups, wasteMarkKind, WASTE_MARKS, nextPickups } from "./waste.js";
+import { wasteSources, loadPickups, openWaste, whenText, chipPickups, wasteMarkKind, WASTE_MARKS, nextPickups, chipWhat } from "./waste.js";
 import { noticesBlock, airLimits } from "./notices.js";
 import { xmasPrefs, xmasDevices, xmasChipShown, xmasEnabled, openChristmas, xmasOnNowFilter } from "./christmas.js";
 import { hasParcels, incomingParcels, deliveredParcels, parcelChipText, openParcels, shownParcels } from "./parcels.js";
@@ -174,15 +175,16 @@ export function statusBlock(ctx, { compact = false } = {}) {
  * The home at a glance: round category chips (light, climate, security, energy, today) and "All lights off".
  * Each chip leads to its page where there is one.
  */
-export const CAT_DEFAULTS = { light: true, climate: true, shades: true, security: true, energy: true, today: true, waste: true, parcels: true, fuel: false, maint: true, leave: true, modes: true, xmas: true, appliances: true };
+export const CAT_DEFAULTS = { light: true, climate: true, shades: true, security: true, energy: true, today: true, waste: true, parcels: true, fuel: true, maint: true, leave: true, modes: true, xmas: true, appliances: true, media: true };
 
-export const CAT_ORDER = ["light", "climate", "shades", "security", "energy", "today", "waste", "parcels", "appliances", "fuel", "maint", "leave", "modes", "xmas"];
+export const CAT_ORDER = ["light", "climate", "shades", "security", "energy", "today", "waste", "parcels", "appliances", "media", "fuel", "maint", "leave", "modes", "xmas"];
 
 export function homeCats(ctx) {
   const box = h("div", { class: "hp-cats" });
   const editing = !!ctx.editing;
   const show = { ...CAT_DEFAULTS, ...(ctx.settings.s.cats || {}) };
-  const setShown = (key, on) => ctx.settings.update((x) => { x.cats = { ...CAT_DEFAULTS, ...(x.cats || {}), [key]: on }; });
+  // Only the chip that was tapped is stored, so a later change of a default reaches everyone who left that chip alone (A251).
+  const setShown = (key, on) => ctx.settings.update((x) => { x.cats = { ...(x.cats || {}), [key]: on }; });
   const made = new Map();
   // In edit mode every chip shows: − hides it, + brings a hidden one back, dragging sorts them.
   const chip = (key, ic, label, onTap) => {
@@ -216,12 +218,16 @@ export function homeCats(ctx) {
   const waste = hasWaste ? chip("waste", "mdi:delete-variant", t("waste"), () => openWaste(ctx, ctx._waste?.list || [])) : null;
   // Parcels: only with a parcel integration, and on Home only while one is coming or just came.
   const parcels = hasParcels(ctx.hass) ? chip("parcels", "mdi:package-variant-closed", t("parcels"), () => openParcels(ctx)) : null;
-  // Fuel prices: only with the Tankerkönig integration, and off until switched on (Settings → Home → Status chips).
+  // Fuel prices: only with the Tankerkönig integration; on by default, and hidden only by hand (#178).
   const fuel = fuelStations(ctx.hass).length ? chip("fuel", "mdi:gas-station", t("fuel"), () => openFuel(ctx)) : null;
   // The household machines: no chip at all in a house without one, and on Home only while something
   // runs or waits to be emptied (#102).
   const machines = () => houseAppliances(ctx.hass, undefined, applianceHide(ctx));
   const appliances = machines().length ? chip("appliances", "mdi:washing-machine", t("appliances"), () => openAppliances(ctx)) : null;
+  // Media (A255, #183): what is playing and where; only in a house with players.
+  const players = () => playerLeads(ctx.hass, m.media.filter((id) => id.startsWith("media_player.")));
+  const mediaRoom = (id) => m.areaById.get(m.areaOf[id])?.name || null;
+  const media = players().length ? chip("media", "mdi:music-note-outline", t("tab_media"), () => openMediaOverview(ctx, players)) : null;
   // Maintenance only shows up when something needs looking after.
   const maint = chip("maint", "mdi:wrench-outline", t("maintenance"), () => openMaintenanceSheet(ctx));
   // Christmas: only when switched on (Settings → Home), and on Home only in Christmas time or while one of its devices is on.
@@ -307,6 +313,11 @@ export function homeCats(ctx) {
       parcels.classList.toggle("active", coming.some((p) => p.status === "out_for_delivery" || p.status === "at_pickup_point"));
       parcels.classList.toggle("alert", coming.some((p) => p.status === "problem"));
     }
+    if (media) {
+      const c = mediaChipText(hass, players(), mediaRoom);
+      media.val.textContent = c.text;
+      media.classList.toggle("active", c.on > 0);
+    }
     if (appliances) {
       const list = machines().map((a) => ({ name: a.name, ...readAppliance(hass, sensorsOf(hass, a.dev)) }));
       const c = applianceChip(list, ctx.settings.s.appliancesAlways === true);
@@ -347,7 +358,7 @@ export function homeCats(ctx) {
       waste.hidden = !first && !editing;
       waste.classList.toggle("active", !!soonDays[0]);
       if (first) {
-        waste.val.textContent = `${whenText(hass, first.day)}: ${same.map((p) => p.what).join(", ")}`;
+        waste.val.textContent = `${whenText(hass, first.day)}: ${chipWhat(same)}`;
         waste.style.setProperty("--bin", first.color);
       } else waste.val.textContent = list[0] ? whenText(hass, list[0].day) : "–";
       // An edge, red on the day and orange the day before, and a slow blink if asked for (#101).
@@ -474,7 +485,7 @@ function roomName(ctx, area) {
       const size = parseFloat(getComputedStyle(name).fontSize);
       // A little air against rounding; never below 80 %, beyond that the name is cut after all.
       name.style.fontSize = `${Math.max(size * 0.8, (size * name.clientWidth * 0.97) / name.scrollWidth).toFixed(1)}px`;
-    } else name.classList.add("one");
+    } else if (getComputedStyle(name).overflowWrap !== "anywhere") name.classList.add("one");
   };
   new ResizeObserver(() => name.fit()).observe(name);
   // The font may arrive after the first measure and change the width of the text.
@@ -594,7 +605,7 @@ export function climateSummary(ctx, hass, climates) {
     const name = a?.name || t("other");
     if (!rooms.includes(name)) rooms.push(name);
   }
-  const temps = shownAreas(m, ctx.settings.s).map((a) => roomTempNum(hass, a, ctx.settings.s.roomClimate?.[a.id])).filter((v) => v != null && v > -25 && v < 60);
+  const temps = shownAreas(m, ctx.settings.s).map((a) => roomTempNum(hass, a, ctx.settings.s.roomClimate?.[a.id])).filter((v) => { const c = climateCelsius(hass, v); return c != null && c > -25 && c < 60; });
   const range = temps.length ? `${formatNumber(hass, Math.min(...temps), 0)}–${formatNumber(hass, Math.max(...temps), 0)}°` : "";
   return { heating: heatingIds.length, cooling: climates.filter((id) => act(id) === "cooling").length, rooms, range };
 }
@@ -669,7 +680,7 @@ function mediaCard(ctx, container) {
     const room = ctx.model.areaById.get(ctx.model.areaOf[id])?.name;
     const src = ctx.model.spotify.includes(id) ? "Spotify" : a.app_name || a.friendly_name;
     place.textContent = room || src || "";
-    title.textContent = a.media_title || (isOn(st) ? hass.formatEntityState?.(st) || st.state : t("nothing_playing"));
+    title.textContent = a.media_title || (isOn(st) ? fmtState(hass, st) || st.state : t("nothing_playing"));
     sub.textContent = a.media_artist || (room ? src : "") || "";
     const d = a.media_duration;
     let p = a.media_position;
@@ -884,6 +895,16 @@ function openFavPicker(ctx, container) {
 }
 
 /** A small pill for "On now": icon, name and room; the icon switches off, the rest opens the details. */
+/**
+ * The two lines of an On now pill (A248, #175): the room on top and the device's name below, so lights that are
+ * all just called "Light" can be told apart; a name that already holds the room stays as it is, alone.
+ */
+export function onLabel(name, room) {
+  const n = String(name || "");
+  if (!room || n.toLowerCase().includes(String(room).toLowerCase())) return { top: n, sub: "" };
+  return { top: room, sub: n };
+}
+
 function onPill(ctx, id) {
   const ic = icon("mdi:lightbulb");
   const name = h("b", {});
@@ -907,9 +928,10 @@ function onPill(ctx, id) {
     const st = hass.states[id];
     if (!st) return;
     ic.icon = entityIcon(hass, st);
-    name.textContent = entityName(hass, id, room);
+    const lab = onLabel(st.attributes.friendly_name || entityName(hass, id), room === t("other") ? null : room);
+    name.textContent = lab.top;
     const bri = st.attributes.brightness != null ? `${Math.round((st.attributes.brightness / 255) * 100)} %` : "";
-    sub.textContent = [room, bri].filter(Boolean).join(" · ");
+    sub.textContent = [lab.sub, bri].filter(Boolean).join(" · ");
     el.classList.toggle("on", isOn(st));
   };
   el.update(ctx.hass);
@@ -1009,7 +1031,7 @@ export function deviceKeyInfo(ctx, key) {
   const dev = key.slice(4);
   const d = hass.devices?.[dev];
   const dn = d?.name_by_user || d?.name || "";
-  if (key.startsWith("car:")) return { icon: "mdi:car-side", name: carName(hass, dev), sub: carText(hass, dev) };
+  if (key.startsWith("car:")) return { icon: "mdi:car-side", name: carName(hass, dev), sub: carText(hass, dev, ctx.settings?.s?.carPick?.[dev]) };
   if (key.startsWith("pol:")) return { icon: "mdi:pool", name: t("pool_title"), sub: dn };
   if (key.startsWith("bel:")) return { icon: "mdi:doorbell-video", name: t("door_title"), sub: dn };
   if (key.startsWith("wbx:")) return { icon: "mdi:ev-station", name: wallboxLabel(hass, dev), sub: wallboxText(hass, dev) };
@@ -1106,9 +1128,9 @@ function createBundleTile(ctx, key, { container, variant = "tile" }) {
       if (pic && url && pic.dataset.k !== String(hs.states[bell]?.state)) { pic.dataset.k = String(hs.states[bell]?.state); pic.src = url; }
       el.classList.toggle("has-pic", !!url);
     } else if (car) {
-      stateEl.textContent = carText(hs, dev) || t("unavailable");
+      stateEl.textContent = carText(hs, dev, ctx.settings?.s?.carPick?.[dev]) || t("unavailable");
       // The bar shows the level the text names, never the 12 V battery (A208).
-      const b = carTilePct(hs, dev);
+      const b = carTilePct(hs, dev, ctx.settings?.s?.carPick?.[dev]);
       fill.style.width = `${b ?? 0}%`;
       bar.hidden = b == null;
       el.classList.toggle("on", /charging|laden/i.test(stateEl.textContent) || false);
@@ -1166,7 +1188,7 @@ function createDeviceTile(ctx, key, { container, variant = "tile" }) {
       on = !!txt;
       const st = pp && hs.states[pp.status]?.state;
       if (on) pct = Number(hs.states[pp.progress]?.state);
-      if (!txt) txt = st ? hs.formatEntityState?.(hs.states[pp.status]) || st : t("unavailable");
+      if (!txt) txt = st ? fmtState(hs, hs.states[pp.status]) || st : t("unavailable");
     } else {
       const a = roomAppliances(ctx, areaId).find((x) => x.dev === dev);
       const run = a && nowRunning(ctx).find((x) => x.name.toLowerCase() === (d?.name_by_user || d?.name || "").toLowerCase() && x.area === areaId);
@@ -1175,7 +1197,7 @@ function createDeviceTile(ctx, key, { container, variant = "tile" }) {
       if (run) pct = Number(hs.states[run.progress]?.state);
       if (!txt) {
         const st = a && hs.states[a.state];
-        txt = st ? (["off", "idle", "ready", "inactive"].includes(st.state) ? t("off") : hs.formatEntityState?.(st) || st.state) : t("unavailable");
+        txt = st ? (["off", "idle", "ready", "inactive"].includes(st.state) ? t("off") : fmtState(hs, st) || st.state) : t("unavailable");
       }
     }
     el.classList.toggle("on", on);
@@ -1727,7 +1749,7 @@ function sideLayout(ctx, selected, main, opts) {
   return h("div", { class: "hp-layout hp-layout-sidebar no-side" }, main);
 }
 
-function sidePanel(ctx, selected, { allRooms = false } = {}) {
+function sidePanel(ctx, selected, { allRooms = false, noRooms = false } = {}) {
   const date = h("div", { class: "hp-date" });
   const clock = h("div", { class: "hp-clock" });
   clock.update = (hass) => {
@@ -1749,7 +1771,7 @@ function sidePanel(ctx, selected, { allRooms = false } = {}) {
   // With the "Coming up" widget the calendar and reminder buttons would only repeat it.
   const side = { ...SIDE_DEFAULTS, ...(ctx.settings.s.side || {}) };
   return h("aside", { class: "hp-side-panel" }, date, top, side.agenda ? null : ctx.agendaButtons(), sideTabs(ctx), h("div", { class: "hp-side-sep" }),
-    ...sideWidgets(ctx, { statusBlock, roomNav, selected, scenes: () => scenesBlock(ctx, "scenes:home", ctx.allScenes(), t("scenes")), onNow: () => onNowBlock(ctx) }));
+    ...sideWidgets(ctx, { statusBlock, roomNav, selected, noRooms, scenes: () => scenesBlock(ctx, "scenes:home", ctx.allScenes(), t("scenes")), onNow: () => onNowBlock(ctx) }));
 }
 
 function focusHome(ctx) {
@@ -1886,7 +1908,7 @@ function roomsOverview(ctx, { sidebar = false } = {}) {
       const sub = h("small");
       const power = h("button", { class: "hp-power", "aria-label": t("power") }, icon("mdi:power"));
       const pres = presenceBadge();
-      const row = h("div", { class: `hp-card hp-ph-room ${mode === "compact" || mode === "fit" ? "mini" : ""}`, role: "button", tabindex: "0" },
+      const row = h("div", { class: `hp-card hp-ph-room ${mode === "compact" || mode === "fit" ? "mini" : ""}`, role: "button", tabindex: "0", dataset: { key: `room:${a.id}` } },
         h("div", { class: "hp-tile-icon" }, icon(a.icon || "mdi:texture-box")), h("div", { class: "hp-ph-room-text" }, h("b", {}, a.name || t("other")), sub), pres, power);
       let stats;
       power.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1905,6 +1927,18 @@ function roomsOverview(ctx, { sidebar = false } = {}) {
       box.append(row);
     }
   }
+  // Edit mode (A252): drag a room into order, the same order as on Home's room list; a tap opens its page to arrange it.
+  if (ctx.editing) {
+    sortable(box, { onDrop: (keys) => ctx.settings.setOrder("rooms", keys.filter((k) => k.startsWith("room:")).map((k) => k.slice(5))) });
+    let down = null;
+    box.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+    box.addEventListener("click", (e) => {
+      // A drag ends in a click too: only a tap that stayed put opens the room.
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6 || e.target.closest("button")) return;
+      const key = e.target.closest("[data-key]")?.dataset.key;
+      if (key?.startsWith("room:")) ctx.arrangeRoom?.(key.slice(5));
+    });
+  }
   // Sidebar layout: the header buttons float top right, so the switcher sits left, next to the title.
   const top = h("div", { class: `hp-rooms-top ${sidebar ? "side" : ""}` }, sidebar ? h("div", { class: "hp-rooms-title" }, t("tab_rooms")) : null, switcher);
   return h("div", { class: "hp-layout hp-layout-roomsall" }, top, box);
@@ -1918,8 +1952,10 @@ export function renderRooms(ctx, layout) {
   // Rooms open as a popup: the tab shows all of them; the full page of one comes up by holding it.
   const popup = ctx.settings.s.roomPopup !== false;
   const overviewOk = popup && (layout === "grid" || layout === "list" || layout === "sidebar");
-  if (overviewOk && !ctx.roomPage && !ctx.editing) {
-    if (layout === "sidebar" && !ctx.narrow) return sideLayout(ctx, null, h("div", { class: "hp-side-main" }, roomsOverview(ctx, { sidebar: true })));
+  // In edit mode too: the rooms can be dragged into order right here (A252, #179).
+  if (overviewOk && !ctx.roomPage) {
+    // The rooms are on the page already: no room list in the sidebar (A234, #86).
+    if (layout === "sidebar" && !ctx.narrow) return sideLayout(ctx, null, h("div", { class: "hp-side-main" }, roomsOverview(ctx, { sidebar: true })), { noRooms: true });
     return roomsOverview(ctx);
   }
   ctx.roomSel = sel.id;
@@ -1933,7 +1969,7 @@ export function renderRooms(ctx, layout) {
 /** Media, Security, Scenes and own pages. */
 export function renderPage(ctx, layout, page) {
   const variant = layout === "list" ? "list" : layout === "focus" ? "focus" : "grid";
-  const body = h("div", {}, page.title ? h("div", { class: "hp-room-head" }, h("div", {}, h("div", { class: "hp-label" }, page.label || ""), h("div", { class: "hp-room-title" }, page.title))) : null,
+  const body = h("div", {}, page.title ? h("div", { class: "hp-room-head hp-page-head" }, h("div", {}, h("div", { class: "hp-label" }, page.label || ""), h("div", { class: "hp-room-title" }, page.title))) : null,
     page.top, groupsBox(ctx, page.groups, variant, page));
   if (layout === "sidebar" && !ctx.narrow) {
     return sideLayout(ctx, null, h("div", { class: "hp-side-main" }, body));

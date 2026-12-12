@@ -89,6 +89,17 @@ export class TimerClient {
   }
 }
 
+/**
+ * A list row's state with how long it has been so (A254, #182): "Off · 5 min", like windows and locks. A timer
+ * comes first: "On · off in 12 min". `since` is popkit's (passed in, so this module stays without it).
+ */
+export function withSince(ctx, entityId, text, st, since) {
+  if (ctx.timers?.at(entityId)) return withTimer(ctx, entityId, text);
+  if (!st?.last_changed || ["unavailable", "unknown"].includes(st.state)) return text;
+  const s = since(st.last_changed);
+  return s ? `${text} · ${s}` : text;
+}
+
 /** The tile's state text with the timer added: "On · off in 12 min", "Open · closes in 12 min". */
 export function withTimer(ctx, entityId, text) {
   const at = ctx.timers?.at(entityId);

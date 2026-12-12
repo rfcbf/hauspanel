@@ -2,7 +2,7 @@
 // open windows in the room, modes and the last 24 hours.
 // Named climate.js, not thermostat.js: EasyPrivacy blocks /thermostat.js for every site, so ad
 // blockers kept this file — and with it the whole panel — from loading. See modules.test.mjs.
-import { h, icon, domainOf } from "./util.js";
+import { h, icon, domainOf, climateCelsius } from "./util.js";
 import { openMoreInfo } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
@@ -221,7 +221,8 @@ export function openThermostat(ctx, entityId) {
     offset?.paint(hs);
     if (off) big.textContent = t("off");
     const now = a.current_temperature;
-    const okNow = now != null && now > -30 && now < 60;
+    const nowC = climateCelsius(hs, now);
+    const okNow = nowC != null && nowC > -30 && nowC < 60;
     sub.textContent = okNow && !noTarget ? t("th_now_is", { v: fmt(hs, now, 1) }) : "";
     if (okNow) {
       const [x, y] = pt(toDeg(now));

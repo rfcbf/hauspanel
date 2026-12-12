@@ -1,6 +1,6 @@
 // Car popup: the car's picture, battery ring and fuel gauge with range, charging, doors and windows,
 // where it is, mileage and service, last trip, and pre-heating.
-import { h, icon } from "./util.js";
+import { h, icon, fmtState } from "./util.js";
 import { openMoreInfo } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
@@ -147,9 +147,78 @@ const NISSAN_SLOTS = [
   ["outside", "sensor", ["external_temperature"]],
   ["updated", "sensor", ["last_updated"]],
   ["tracker", "device_tracker", ["location"]],
+  // A231 (#148): horn, flash lights and the distance driven today and this month.
+  ["horn", "button", ["honk_horn"]],
+  ["flash", "button", ["flash_lights"]],
+  ["distToday", "sensor", ["daily_distance"]],
+  ["distMonth", "sensor", ["monthly_distance"]],
+];
+// Toyota from pytoyoda/ha_toyota, "Toyota EU community integration" (A233, #157). Checked against its source
+// (sensor.py, binary_sensor.py, device_tracker.py, 4.1.0): electric, hybrid and petrol cars alike; doors, windows
+// and locks are contacts per seat (device_class door, window, lock), the bonnet is "hood". No lock entity.
+const TOYOTA = "toyota";
+const TOYOTA_SLOTS = [
+  ["battery", "sensor", ["battery_level", "phev_usable_battery_level"]],
+  ["fuel", "sensor", ["fuel_level"]],
+  ["range", "sensor", ["total_range"]],
+  ["erange", "sensor", ["battery_range"]],
+  ["frange", "sensor", ["fuel_range"]],
+  ["chargeState", "sensor", ["charging_status"]],
+  ["chargeLeft", "sensor", ["remaining_charge_time"]],
+  ["mileage", "sensor", ["odometer"]],
+  ["distToday", "sensor", ["current_day_statistics"]],
+  ["distMonth", "sensor", ["current_month_statistics"]],
+  ["tracker", "device_tracker", ["parking_location"]],
+];
+// Škoda from the Home Assistant core skoda integration (skoda-public-api) (A246, #172). Checked against its
+// source (sensor.py, binary_sensor.py, number.py, switch.py, device_tracker.py): entity ids follow the setup
+// language, the keys don't. The drive battery is "battery_percentage", the tank "fuel_level", the combined
+// range "total_range" and the electric one "electric_range"; "remaining_time_to_full_battery" is a moment,
+// the charge limit a number, the plug a binary_sensor ("charging_cable") and charging a switch. The lock is
+// a binary_sensor with device_class lock and no key, doors and windows are contacts (door/window), trunk and
+// bonnet device_class opening (so they never count as open, like A98 with the bonnet lock). The tracker has
+// no key either and is found through the device, as is the lock.
+const SKODA = "skoda";
+const SKODA_SLOTS = [
+  ["battery", "sensor", ["battery_percentage"]],
+  ["fuel", "sensor", ["fuel_level"]],
+  ["range", "sensor", ["total_range"]],
+  ["erange", "sensor", ["electric_range"]],
+  ["chargeState", "sensor", ["charging_state"]],
+  ["chargePower", "sensor", ["charging_power"]],
+  ["chargeLeft", "sensor", ["remaining_time_to_full_battery"]],
+  ["chargeLimit", "number", ["charge_limit"]],
+  ["cable", "binary_sensor", ["charging_cable"]],
+  ["charging", "switch", ["charging"]],
+  ["mileage", "sensor", ["mileage"]],
 ];
 /** Integrations whose cars are read by translation_key, which never changes with the language. */
-const KNOWN = { [VW]: VW_SLOTS, [STELLANTIS]: STELLANTIS_SLOTS, [KIA]: KIA_SLOTS, [SMART]: SMART_SLOTS, [NISSAN]: NISSAN_SLOTS };
+const KNOWN = { [VW]: VW_SLOTS, [STELLANTIS]: STELLANTIS_SLOTS, [KIA]: KIA_SLOTS, [SMART]: SMART_SLOTS, [NISSAN]: NISSAN_SLOTS, [TOYOTA]: TOYOTA_SLOTS, [SKODA]: SKODA_SLOTS };
+
+/**
+ * What was picked by hand for a car (A231, #148, house setting carPick { [device]: { fuel, image } }): a fuel
+ * sensor stands in for the tank when it is there, a picture of its own goes on top. The picture is an address
+ * on this Home Assistant (/local/…) or an http(s) address, nothing else.
+ */
+export function carImageUrl(url) {
+  const u = String(url || "").trim();
+  if (/^\/(?!\/)[^\s]*$/.test(u) || /^https?:\/\/[^\s]+$/i.test(u)) return u;
+  return null;
+}
+/** Sensors that can be a car's tank by hand (A231): in %, the car's own first, then fuel or tank ones, the rest only through the search. */
+export function carFuelCandidates(hass, dev) {
+  const name = (id) => String(hass.states[id]?.attributes?.friendly_name || id);
+  const rank = { device: 0, fuel: 1, other: 2 };
+  return Object.keys(hass.states || {})
+    .filter((id) => id.startsWith("sensor.") && String(hass.states[id].attributes?.unit_of_measurement || "").trim() === "%" && hass.states[id].attributes?.device_class !== "battery" && hass.states[id].attributes?.device_class !== "humidity")
+    .map((id) => ({ id, group: hass.entities?.[id]?.device_id === dev ? "device" : /fuel|tank|kraftstoff|benzin|diesel/i.test(`${id} ${name(id)}`) ? "fuel" : "other" }))
+    .sort((a, b) => rank[a.group] - rank[b.group] || name(a.id).localeCompare(name(b.id)));
+}
+export function withCarPick(hass, slots, pick) {
+  const out = { ...slots };
+  if (pick?.fuel && hass.states?.[pick.fuel]) out.fuel = pick.fuel;
+  return out;
+}
 
 /**
  * Minutes until the battery is full, or null (see chargeLeftMin). Volkswagen sends 65535 when it does
@@ -196,7 +265,7 @@ export function carSlots(hass, dev) {
     if (plug) out.cable = plug.entity_id;
   }
   // Only one kind of range (an electric car): that is the range.
-  if (platform === STELLANTIS && !out.range) {
+  if ((platform === STELLANTIS || platform === TOYOTA) && !out.range) {
     if (out.erange && !out.frange) out.range = out.erange;
     else if (out.frange && !out.erange) out.range = out.frange;
   }
@@ -204,7 +273,9 @@ export function carSlots(hass, dev) {
   if (platform === KIA && base.battery && hass.entities?.[base.battery]?.translation_key === KIA_12V) delete base.battery;
   // Nor is a smart's (A212).
   for (const k of Object.keys(base)) if (platform === SMART && SMART_12V.test(hass.entities?.[base[k]]?.translation_key || "")) delete base[k];
-  // A Nissan: the range with the air conditioning on when that is all it reports (A221).
+  // A petrol Nissan (no drive battery): its fuel range is the range (A231); an electric one the range with the
+  // air conditioning off, or on when that is all it reports (A221).
+  if (platform === NISSAN && out.frange && !out.battery) out.range = out.frange;
   if (platform === NISSAN && !out.range && out.rangeAc) out.range = out.rangeAc;
   for (const [k, v] of Object.entries(base)) if (!out[k]) out[k] = v;
   return out;
@@ -293,15 +364,15 @@ export function carName(hass, dev) {
 export const ringSlot = (s) => (!s?.battery && s?.fuel ? "fuel" : !s?.battery && !s?.fuel && (s?.range || s?.erange || s?.frange) ? "range" : "battery");
 
 /** The level on the car tile's bar (A208): the same as the text, the drive battery or else the tank; null without one. */
-export function carTilePct(hass, dev) {
-  const s = carSlots(hass, dev);
+export function carTilePct(hass, dev, pick) {
+  const s = withCarPick(hass, carSlots(hass, dev), pick);
   const slot = ringSlot(s);
   const v = slot === "range" ? null : num(hass, s[slot]);
   return v == null ? null : Math.max(0, Math.min(100, v));
 }
 
-export function carText(hass, dev) {
-  const s = carSlots(hass, dev);
+export function carText(hass, dev, pick) {
+  const s = withCarPick(hass, carSlots(hass, dev), pick);
   const b = ringSlot(s) === "range" ? null : num(hass, s[ringSlot(s)]);
   const r = num(hass, s.range) ?? num(hass, s.erange) ?? num(hass, s.frange);
   const charging = carCharging(hass, s);
@@ -310,7 +381,9 @@ export function carText(hass, dev) {
 
 export function openCar(ctx, dev) {
   const hass = ctx.hass;
-  const s = carSlots(hass, dev);
+  const own = ctx.settings?.s?.carPick?.[dev] || {};
+  const s = withCarPick(hass, carSlots(hass, dev), own);
+  const ownImg = carImageUrl(own.image);
   const known = isKnownCar(hass, dev);
   const name = carName(hass, dev);
   const area = ctx.model.areaById.get(hass.devices?.[dev]?.area_id)?.name;
@@ -356,15 +429,20 @@ export function openCar(ctx, dev) {
   const wbB = wb ? btn("mdi:ev-station", t("wb_title")) : null;
   wbB?.addEventListener("click", () => openWallbox(ctx, wb));
   const foot = h("div", { class: "hp-sheet-actions hp-app-foot hp-pr-foot" }, ...[clim, heat, lockB, wbB || more].filter(Boolean));
-  sheet.body.append(picBox, hero, stats, trip, hints, foot);
+  // Horn and flash lights (Nissan, A231): two taps, so a brush against the screen never honks.
+  const press = (id) => () => ctx.hass.callService("button", "press", { entity_id: id });
+  const hornB = s.horn ? twoTap(h("button", { class: "hp-chip" }, icon("mdi:bullhorn-outline"), t("car_horn")), press(s.horn)) : null;
+  const flashB = s.flash ? twoTap(h("button", { class: "hp-chip" }, icon("mdi:car-light-high"), t("car_flash")), press(s.flash)) : null;
+  const acts = hornB || flashB ? h("div", { class: "hp-modes hp-pk-chips hp-car-acts" }, ...[hornB, flashB].filter(Boolean)) : "";
+  sheet.body.append(picBox, hero, stats, trip, acts, hints, foot);
 
   const update = (hs) => {
     // No picture of its own (Stellantis): the one the tracker carries.
-    const img = hs.states[s.image]?.attributes.entity_picture || hs.states[s.tracker]?.attributes.entity_picture;
+    const img = ownImg || hs.states[s.image]?.attributes.entity_picture || hs.states[s.tracker]?.attributes.entity_picture;
     if (img && pic.dataset.src !== img) { pic.dataset.src = img; pic.src = img; }
     picBox.classList.toggle("no-pic", !img);
     const tr = hs.states[s.tracker];
-    const where = tr ? (tr.state === "home" ? t("car_home") : tr.state === "not_home" ? t("car_away") : hs.formatEntityState?.(tr) || tr.state) : "";
+    const where = tr ? (tr.state === "home" ? t("car_home") : tr.state === "not_home" ? t("car_away") : fmtState(hs, tr) || tr.state) : "";
     picBox.querySelector(".hp-car-where").replaceChildren(icon(tr?.state === "home" ? "mdi:home-outline" : "mdi:map-marker-outline"), h("span", {}, where));
     const b = onRange ? null : num(hs, onFuel ? s.fuel : s.battery);
     const rangeKm = onRange ? num(hs, s.range) ?? num(hs, s.erange) ?? num(hs, s.frange) : null;
@@ -412,9 +490,14 @@ export function openCar(ctx, dev) {
     sService.set(days != null ? t("car_in_days", { n: fmt(hs, days) }) : skm != null ? `${fmt(hs, skm)} km` : "–");
     sService.querySelector("small").textContent = days != null && skm != null ? `${t("car_service")} · ${fmt(hs, skm)} km` : t("car_service");
     const tk = num(hs, s.tripKm);
+    const dToday = num(hs, s.distToday);
+    const dMonth = num(hs, s.distMonth);
     trip.replaceChildren(...(tk != null ? [h("div", { class: "hp-label" }, t("car_last_trip")),
       h("div", { class: "row" }, h("span", {}, icon("mdi:map-marker-distance"), `${fmt(hs, tk)} km`), h("span", {}, icon("mdi:timer-outline"), `${fmt(hs, num(hs, s.tripMin))} min`),
-        ...(num(hs, s.tripFuel) != null ? [h("span", {}, icon("mdi:gas-station-outline"), `${fmt(hs, num(hs, s.tripFuel), 1)} l/100`)] : []))] : []));
+        ...(num(hs, s.tripFuel) != null ? [h("span", {}, icon("mdi:gas-station-outline"), `${fmt(hs, num(hs, s.tripFuel), 1)} l/100`)] : []))]
+      : dToday != null || dMonth != null ? [h("div", { class: "hp-label" }, t("car_distance")),
+        h("div", { class: "row" }, ...(dToday != null ? [h("span", {}, icon("mdi:calendar-today"), `${t("today")} ${fmt(hs, dToday)} km`)] : []),
+          ...(dMonth != null ? [h("span", {}, icon("mdi:calendar-month-outline"), `${t("car_this_month")} ${fmt(hs, dMonth)} km`)] : []))] : []));
     const list = [];
     if (opens.length) list.push(hint("mdi:car-door", t("car_open_hint", { what: opens.join(", ") }), true));
     if (hasLock && !locked) list.push(hint("mdi:lock-open-variant-outline", t("car_unlocked_hint")));

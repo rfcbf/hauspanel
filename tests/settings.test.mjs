@@ -308,3 +308,25 @@ test("A205: no switch in the settings for what you can point at, no signpost to 
   assert.match(setSrc, /\(groups\.system \|\|= \[\]\)\.push\(section\(t\("intg_title"\)/);
   assert.doesNotMatch(setSrc, /groups\.home \|\|= \[\]/);
 });
+
+// #170: the header's calendar and reminders buttons can be switched off one by one; an unset one
+// follows the old "Calendar and reminders" switch, so nobody loses what they had.
+test("A245: header calendar and reminders fall back to the old switch one by one", async () => {
+  const { agendaShown } = await import(LIB + "settings.js");
+  // Old switch off → both buttons off.
+  assert.equal(agendaShown({ agenda: false }, "calendar"), false);
+  assert.equal(agendaShown({ agenda: false }, "reminders"), false);
+  // Old switch on (or no old settings at all, which means the default: on) → both on.
+  assert.equal(agendaShown({ agenda: true }, "calendar"), true);
+  assert.equal(agendaShown({ agenda: true }, "reminders"), true);
+  assert.equal(agendaShown({}, "calendar"), true);
+  assert.equal(agendaShown({}, "reminders"), true);
+  // Only one set on its own: the other one follows the old value.
+  assert.equal(agendaShown({ agenda: true, calendar: false }, "calendar"), false);
+  assert.equal(agendaShown({ agenda: true, calendar: false }, "reminders"), true);
+  assert.equal(agendaShown({ agenda: false, reminders: true }, "reminders"), true);
+  assert.equal(agendaShown({ agenda: false, reminders: true }, "calendar"), false);
+  // Both set on their own: the old value plays no part any more.
+  assert.equal(agendaShown({ agenda: false, calendar: true, reminders: true }, "calendar"), true);
+  assert.equal(agendaShown({ agenda: false, calendar: true, reminders: true }, "reminders"), true);
+});

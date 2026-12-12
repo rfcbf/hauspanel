@@ -1,8 +1,10 @@
 // Settings sheet: changes show live on the dashboard behind it.
-import { h, icon, toggleSwitch, domainOf, entityName } from "./util.js";
+import { h, icon, toggleSwitch, domainOf, entityName, fmtState } from "./util.js";
+import { isStartPanel, panelPathOf } from "./defaultpanel.js";
+import { carDevices, carName, carSlots, carImageUrl, carFuelCandidates } from "./car.js";
 import { openSheet, confirmDialog, addDialog } from "./dialogs.js";
 import { LAYOUTS, CAT_DEFAULTS, ONNOW_MAX, HOME_BLOCKS } from "./layouts.js";
-import { poolDevices, poolSlots, POOL_PICKS } from "./pool.js";
+import { poolDevices, poolSlots, POOL_PICKS, poolCandidates } from "./pool.js";
 import { SIDE_DEFAULTS, AGENDA_MAX, AGENDA_DAYS, sideCameras, camSetup } from "./sidepanel.js";
 import { CAMS_PER_PAGE } from "./securitypanel.js";
 import { candidateEntities, hideMatcher, labelsOf } from "./model.js";
@@ -114,6 +116,17 @@ function foldRows(rows, key) {
 /** How many of a pick list are switched on: "4 of 6 on" (#109). */
 export const pickedText = (on, total) => t("picked_n_of_m", { n: on, m: total });
 
+/**
+ * Whether a header button shows: `header.calendar` or `header.reminders` when it was switched on or
+ * off on its own, and the old `header.agenda` ("Calendar and reminders") while it has no value of its
+ * own, so nothing gets lost (#170).
+ */
+export function agendaShown(header, which) {
+  const v = header?.[which];
+  if (typeof v === "boolean") return v;
+  return header?.agenda !== false;
+}
+
 /** How many of a hiding list hide something: "2 of 40 hidden" (#109). */
 export const hiddenText = (n, total) => t("hidden_n_of_m", { n, m: total });
 
@@ -154,15 +167,23 @@ function fold(list, key, label, { isOn = (r) => !r.classList.contains("off"), su
     const ordered = pickedFirst(rows, frozenTop.get(key));
     if (ordered.length === rows.length) list.replaceChildren(...ordered);
   }
-  if (rows.length < FOLD_AT || unfolded.has(key)) return list;
-  const box = h("div", {});
+  if (rows.length < FOLD_AT) return list;
+  // The head stays above the open list, so a tap folds it back in (A235, #154).
+  const box = h("div", { class: "hp-foldbox" });
   const head = h("div", { class: "hp-set-row hp-fold-head", role: "button", tabindex: "0" },
     h("div", { class: "hp-set-label" }, h("span", {}, label || t("show_all")), h("small", {}, summary(on.length, rows.length))),
     icon("mdi:chevron-right"));
-  const open = () => { unfolded.add(key); box.replaceChildren(list); };
-  head.addEventListener("click", open);
-  head.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
-  box.append(head);
+  const show = (open) => {
+    if (open) unfolded.add(key);
+    else unfolded.delete(key);
+    box.classList.toggle("open", open);
+    head.setAttribute("aria-expanded", String(open));
+    box.replaceChildren(head, ...(open ? [list] : []));
+  };
+  const toggle = () => show(!unfolded.has(key));
+  head.addEventListener("click", toggle);
+  head.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  show(unfolded.has(key));
   return box;
 }
 
@@ -619,8 +640,23 @@ export function openSettings(ctx) {
           }));
           return h("label", { class: "hp-cam-ctlrow" }, h("small", {}, t("cam_control")), sel);
         })() : null;
+        // The last movements from the camera's own clips in the media browser, without Frigate (A239, #161).
+        const clipRow = shown ? (() => {
+          const cur = s.camClips?.[id];
+          const setClips = (v) => S.update((x) => {
+            const m = { ...(x.camClips || {}) };
+            if (v) m[id] = v;
+            else delete m[id];
+            x.camClips = Object.keys(m).length ? m : null;
+          });
+          const b = h("button", { class: "hp-chip small" }, icon("mdi:filmstrip"), cur ? cur.title || t("cam_clips") : t("cam_clips_pick"));
+          b.addEventListener("click", (e) => { e.stopPropagation(); openPhotoPicker(ctx, (v) => { setClips(v); draw(); }, { clips: true, title: t("cam_clips") }); });
+          const x = cur ? h("button", { class: "hp-round ghost small", "aria-label": t("remove") }, icon("mdi:close")) : null;
+          x?.addEventListener("click", (e) => { e.stopPropagation(); setClips(null); draw(); });
+          return h("div", { class: "hp-cam-clips" }, b, x);
+        })() : null;
         return h("div", { class: `hp-qrow ${shown ? "" : "off"}` }, h("span", { class: "hp-qrow-ic" }, icon("mdi:cctv")),
-          h("div", { class: "hp-qrow-text" }, h("b", {}, nameOf(id)), shown ? ctl : null), sw);
+          h("div", { class: "hp-qrow-text" }, h("b", {}, nameOf(id)), shown ? ctl : null, clipRow), sw);
       }));
       const motionSub = h("small", {}, "…");
       motionCamPref(ctx.hass).then((own) => {
@@ -673,11 +709,18 @@ export function openSettings(ctx) {
           return b;
         }));
         const colsRooms = colsPick("tileColsRooms");
+        // How many rows of room cards fill the Rooms tab (A237, #160): their height follows.
+        const roomRows = h("div", { class: "hp-seg" }, [0, 1, 2, 3, 4].map((k) => {
+          const b = h("button", { class: Number(dev.roomRows || 0) === k ? "active" : "" }, k ? String(k) : t("cols_auto"));
+          b.addEventListener("click", () => { S.setDevice("roomRows", k || null); draw(); });
+          return b;
+        }));
         const colsRoom = colsPick("tileColsRoom");
         add("device", section(t("tile_size"), sizes, h("p", { class: "hp-muted small" }, t("tile_size_hint")),
           heights ? row(t("tile_height"), heights, t("tile_height_hint")) : null,
           row(t("tile_cols_home"), cols, t("tile_cols_hint")),
           row(t("tile_cols_rooms"), colsRooms),
+          row(t("room_rows"), roomRows, t("room_rows_hint")),
           row(t("tile_cols_room"), colsRoom)));
       }
       if (dev.layout === "sidebar") {
@@ -924,6 +967,7 @@ export function openSettings(ctx) {
     // Header and Home
     // The iPhone header has no calendar buttons; the security screen has no Home page.
     const headerSection = section(t("header"),
+      row(t("show_clock"), tog(["header", "clock"], s.header.clock !== false), t("show_clock_hint")),
       row(t("show_date"), tog(["header", "date"], s.header.date)),
       row(t("show_weather"), tog(["header", "weather"], s.header.weather)),
       row(t("show_persons"), tog(["header", "persons"], s.header.persons !== false)),
@@ -931,7 +975,9 @@ export function openSettings(ctx) {
       s.header.persons !== false ? personPick() : null,
       ruled(row(t("pe_map"), tog(["personMap"], !!s.personMap), t("pe_map_hint")), "personMap"),
       travelPick(),
-      kind === "main" ? row(t("show_agenda"), tog(["header", "agenda"], s.header.agenda)) : null,
+      // Calendar and reminders can be switched off one by one; unset follows the old switch (#170).
+      kind === "main" ? row(t("calendar"), tog(["header", "calendar"], agendaShown(s.header, "calendar"))) : null,
+      kind === "main" ? row(t("reminders"), tog(["header", "reminders"], agendaShown(s.header, "reminders"))) : null,
       kind !== "security" ? row(t("today_card"), tog(["todayCard"], s.todayCard), t("today_card_hint")) : null,
       // Whether the Home screen shows "On now" at all, and how many entries (#129).
       kind !== "security" ? row(t("on_now"), tog(["onNow"], s.onNow !== false), t("on_now_hint")) : null,
@@ -1052,7 +1098,7 @@ export function openSettings(ctx) {
           pick.addEventListener("click", () => openModesEdit(ctx, draw));
           return row(h("span", {}, icon("mdi:toggle-switch-variant"), " ", t("modes")),
             h("div", { class: "hp-notice-ctl" }, pick, toggleSwitch(cats.modes, () => {
-              S.update((x) => { x.cats = { ...cats, modes: !cats.modes }; });
+              S.update((x) => { x.cats = { ...(x.cats || {}), modes: !cats.modes }; });
               draw();
             })), picked.length ? t("n_devices", { n: picked.length }) : t("modes_empty"));
         })());
@@ -1154,6 +1200,13 @@ export function openSettings(ctx) {
           fold(ed.items, "secitems", t("ov_watched_label"), { reorder: false, isOn: (r) => r.classList.contains("hp-qrow") && !r.classList.contains("off"),
             summary: (n) => t("sec_watched_n_of_m", { n, m: ed.items.querySelectorAll(".hp-qrow").length }) })),
         section(t("set_sec_popup"), h("p", { class: "hp-muted small" }, t("set_sec_popup_hint")), ed.parts),
+        // The summary on top of the Security page (A240, #163).
+        section(t("sec_summary"), (() => {
+          const sel = h("select", { class: "hp-select" }, ...["always", "open", "off"].map((v) => h("option", { value: v }, t(`sec_summary_${v}`))));
+          sel.value = ["open", "off"].includes(s.secSummary) ? s.secSummary : "always";
+          sel.addEventListener("change", () => S.update((x) => { x.secSummary = sel.value === "always" ? null : sel.value; }));
+          return row(t("sec_summary_show"), sel, t("sec_summary_hint"));
+        })()),
         camerasSection(),
         section(t("gn_title"), row(t("gn_setting"), toggleSwitch(s.nightCheck === true, () => {
           S.update((x) => { x.nightCheck = x.nightCheck !== true; });
@@ -1194,19 +1247,26 @@ export function openSettings(ctx) {
           const dn = ctx.hass.devices?.[dev]?.name_by_user || ctx.hass.devices?.[dev]?.name || t("pool_title");
           rows.push(h("div", { class: "hp-group-label" }, dn));
           for (const [k, doms, label] of POOL_PICKS) {
-            const ids = Object.keys(ctx.hass.states).filter((id) => doms.includes(domainOf(id))).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-            const sel = h("select", { class: "hp-select" }, h("option", { value: "" }, auto[k] ? t("set_energy_auto", { name: nameOf(auto[k]) }) : "–"),
-              ...ids.map((id) => h("option", { value: id }, `${nameOf(id)} (${id})`)));
-            sel.value = own[k] || "";
-            sel.addEventListener("change", () => S.update((x) => {
+            const autoText = auto[k] ? t("set_energy_auto", { name: nameOf(auto[k]) }) : "–";
+            const sel = h("button", { class: "hp-chip hp-pool-pick" }, icon(own[k] ? "mdi:pencil-outline" : "mdi:auto-fix"),
+              h("span", {}, own[k] ? `${nameOf(own[k])}` : autoText));
+            const save = (id) => S.update((x) => {
               const all = { ...(x.poolPick || {}) };
               const mine = { ...(all[dev] || {}) };
-              if (sel.value) mine[k] = sel.value;
+              if (id) mine[k] = id;
               else delete mine[k];
               if (Object.keys(mine).length) all[dev] = mine;
               else delete all[dev];
               x.poolPick = Object.keys(all).length ? all : null;
-            }));
+            });
+            let mineNow = own[k] || null;
+            sel.addEventListener("click", () => entityPickDialog(ctx, { title: t(label), items: poolCandidates(ctx.hass, dev, k), ic: "mdi:pool",
+              heads: { device: dn, pool: t("pool_title"), other: t("other") }, current: mineNow, autoText, onPick: (id) => {
+              save(id);
+              mineNow = id;
+              sel.replaceChildren(icon(id ? "mdi:pencil-outline" : "mdi:auto-fix"), h("span", {}, id ? nameOf(id) : autoText));
+              r.dataset.picked = id ? "1" : "";
+            } }));
             const r = row(t(label), sel);
             r.classList.add("stack");
             r.dataset.picked = own[k] ? "1" : "";
@@ -1216,6 +1276,53 @@ export function openSettings(ctx) {
         const total = POOL_PICKS.length * poolDevs.length;
         add("rooms", section(t("pool_title"), h("p", { class: "hp-muted small" }, t("pool_pick_hint")),
           fold(h("div", {}, ...rows), "poolpick", t("pool_title"), { reorder: false, isOn: (r) => r.dataset.picked === "1", summary: (n) => t("picked_n_of_m", { n, m: total }) })));
+      }
+      // Cars (A231, #148): a fuel sensor and a picture of its own, picked by hand.
+      const cars = carDevices(ctx.hass);
+      if (cars.length) {
+        const nameOf = (id) => entityName(ctx.hass, id);
+        const setCar = (dev, k, v) => S.update((x) => {
+          const all = { ...(x.carPick || {}) };
+          const mine = { ...(all[dev] || {}) };
+          if (v) mine[k] = v;
+          else delete mine[k];
+          if (Object.keys(mine).length) all[dev] = mine;
+          else delete all[dev];
+          x.carPick = Object.keys(all).length ? all : null;
+        });
+        const rows = [];
+        for (const dev of cars) {
+          const own = s.carPick?.[dev] || {};
+          const dn = carName(ctx.hass, dev) || t("car_title");
+          rows.push(h("div", { class: "hp-group-label" }, dn));
+          const auto = carSlots(ctx.hass, dev).fuel;
+          const autoText = auto ? t("set_energy_auto", { name: nameOf(auto) }) : "–";
+          let mineNow = own.fuel || null;
+          const fuelB = h("button", { class: "hp-chip hp-pool-pick" }, icon(mineNow ? "mdi:pencil-outline" : "mdi:auto-fix"), h("span", {}, mineNow ? nameOf(mineNow) : autoText));
+          const fr = row(t("car_fuel_sensor"), fuelB);
+          fr.classList.add("stack");
+          fr.dataset.picked = mineNow ? "1" : "";
+          fuelB.addEventListener("click", () => entityPickDialog(ctx, { title: t("car_fuel_sensor"), items: carFuelCandidates(ctx.hass, dev), ic: "mdi:gas-station",
+            heads: { device: dn, fuel: t("car_fuel"), other: t("other") }, current: mineNow, autoText, onPick: (id) => {
+              setCar(dev, "fuel", id);
+              mineNow = id;
+              fuelB.replaceChildren(icon(id ? "mdi:pencil-outline" : "mdi:auto-fix"), h("span", {}, id ? nameOf(id) : autoText));
+              fr.dataset.picked = id ? "1" : "";
+            } }));
+          const img = h("input", { class: "hp-input", type: "url", placeholder: "/local/car.png", value: own.image || "" });
+          const ir = row(t("car_picture"), img, t("car_picture_hint"));
+          ir.classList.add("stack");
+          ir.dataset.picked = own.image ? "1" : "";
+          img.addEventListener("change", () => {
+            const v = img.value.trim();
+            if (v && !carImageUrl(v)) { ctx.toast(t("car_picture_bad")); img.value = s.carPick?.[dev]?.image || ""; return; }
+            setCar(dev, "image", v || null);
+            ir.dataset.picked = v ? "1" : "";
+          });
+          rows.push(fr, ir);
+        }
+        add("rooms", section(t("car_title"), h("p", { class: "hp-muted small" }, t("car_pick_hint")),
+          fold(h("div", {}, ...rows), "carpick", t("car_title"), { reorder: false, isOn: (r) => r.dataset.picked === "1", summary: (n) => t("picked_n_of_m", { n, m: cars.length * 2 }) })));
       }
       // Energy: which sensor shows the power right now. Totals and costs stay with Home Assistant's energy settings.
       const raw = ctx.energyPrefsRaw;
@@ -1480,11 +1587,11 @@ export function openSettings(ctx) {
     add("navigation", section(t("links"), h("p", { class: "hp-muted small" }, t("links_hint")), linkBox));
 
     // This device
-    const startToggle = (scope) => toggleSwitch(defaultPanel[scope] === panelId, async () => {
-      const on = defaultPanel[scope] !== panelId;
+    const startToggle = (scope) => toggleSwitch(isStartPanel(defaultPanel[scope], panelId), async () => {
+      const on = !isStartPanel(defaultPanel[scope], panelId);
       try {
-        await setDefaultPanel(ctx.hass, scope, on, panelId);
-        defaultPanel[scope] = on ? panelId : undefined;
+        await setDefaultPanel(ctx.hass, scope, on, panelPathOf(panelId));
+        defaultPanel[scope] = on ? panelPathOf(panelId) : undefined;
         ctx.toast(on ? t("start_on") : t("start_off"));
       } catch (e) {
         ctx.toast(t("start_failed"));
@@ -2067,4 +2174,39 @@ function hidePane(ctx, S, draw, state) {
     section(t("integrations"), h("p", { class: "hp-muted small" }, t("integrations_hint")), platBox),
     labelList.length ? section(t("labels"), h("p", { class: "hp-muted small" }, t("labels_hint")), labelBox) : null,
   ].filter(Boolean);
+}
+
+/**
+ * Picks an entity by hand with a search (A230 pool, A231 car): items [{ id, group }] in the order to show, heads
+ * names each group; the last group ("other") only shows once someone searches. "Automatic" on top clears the pick.
+ */
+function entityPickDialog(ctx, { title, items, heads, current, autoText, onPick, ic = "mdi:pencil-outline" }) {
+  const hass = ctx.hass;
+  const sheet = openSheet(ctx, { title, cls: "small" });
+  const search = h("input", { class: "hp-input", type: "search", placeholder: t("search") });
+  const list = h("div", { class: "hp-add-list" });
+  const full = (id) => String(hass.states[id]?.attributes.friendly_name || entityName(hass, id));
+  const pickRow = (id, text, sub, rowIc, on) => {
+    const r = h("button", { class: `hp-add-row ${on ? "there" : ""}` }, h("div", { class: "hp-tile-icon" }, icon(rowIc)),
+      h("div", { class: "hp-add-text" }, h("div", {}, text), h("small", {}, sub)), on ? icon("mdi:check") : null);
+    r.addEventListener("click", () => { sheet.close(); onPick(id); });
+    return r;
+  };
+  const render = () => {
+    const q = search.value.trim().toLowerCase();
+    const hits = items.filter((x) => (q ? `${full(x.id)} ${x.id}`.toLowerCase().includes(q) : x.group !== "other")).slice(0, 150);
+    const rows = q ? [] : [pickRow(null, t("automatic"), autoText, "mdi:auto-fix", !current)];
+    let head = null;
+    for (const x of hits) {
+      if (x.group !== head) { head = x.group; rows.push(h("div", { class: "hp-add-group" }, heads[x.group] || "")); }
+      const st = hass.states[x.id];
+      rows.push(pickRow(x.id, full(x.id), `${fmtState(hass, st) || st?.state || ""} · ${x.id}`, ic, current === x.id));
+    }
+    if (q && !hits.length) rows.push(h("div", { class: "hp-empty" }, t("nothing_found")));
+    list.replaceChildren(...rows);
+  };
+  search.addEventListener("input", render);
+  render();
+  sheet.body.append(search, list);
+  setTimeout(() => search.focus(), 50);
 }

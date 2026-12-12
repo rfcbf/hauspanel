@@ -683,6 +683,9 @@ export function cameraEditor(ctx) {
 }
 
 export function securityView(ctx, summary, { status = true } = {}) {
+  // false: switched off in the settings (A240); what is open still shows as pills.
+  const off = summary === false;
+  if (off) summary = null;
   const cams = cameraList(ctx).items;
   const wall = cams.length
     ? h("div", { class: `hp-camwall n${Math.min(cams.length, 4)}` }, cams.map((id) => cameraCard(ctx, id)))
@@ -695,7 +698,7 @@ export function securityView(ctx, summary, { status = true } = {}) {
     summary.classList.add("tappable");
     summary.addEventListener("click", () => ctx.openSecurityPopup());
   }
-  return h("div", { class: "hp-secview" }, summary, summary ? openRow(ctx) : null, !summary && (status || !wall) ? statusRow(ctx) : null,
+  return h("div", { class: "hp-secview" }, summary, summary || off ? openRow(ctx) : null, !summary && !off && (status || !wall) ? statusRow(ctx) : null,
     wall ? h("div", { class: "hp-label hp-secview-label" }, t("cameras"), h("span", { class: "hp-count" }, String(cams.length))) : null,
     wall);
 }

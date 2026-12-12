@@ -259,3 +259,26 @@ test("A160: set to stay, the chip names the next pickup however far off (#108)",
   assert.equal(pickupDone(null, evening), false);
   for (const bad of ["", "later", "25:00", "7", "12:3", 18, {}]) assert.equal(pickupDone(bad, evening), false, String(bad));
 });
+
+test("A243: a sensor's pickup goes when the calendar has the same bin that day; Next is filler; three or more make a compact chip", async () => {
+  const { chipWhat } = await import(LIB + "waste.js");
+  const hass = fakeHass({ states: {
+    "calendar.abfall": "off",
+    "sensor.naechste_gelbe_tonne": { state: "1", attributes: { friendly_name: "Nächste Gelbe Tonne", daysTo: 1 } },
+    "sensor.naechste_restmuell_tonne": { state: "1", attributes: { friendly_name: "Nächste Restmüll Tonne", daysTo: 1 } },
+    "sensor.muell_next_papier": { state: "1", attributes: { friendly_name: "Müll Next Papier", daysTo: 1 } },
+    "sensor.muell_glas": { state: "1", attributes: { friendly_name: "Müll Glas", daysTo: 1 } },
+  } });
+  const events = [
+    { summary: "Gelber Sack", start: { date: day(10) } },
+    { summary: "Hausmüll", start: { date: day(10) } },
+  ];
+  const list = await loadPickups(hass, async () => events, { now: NOW });
+  assert.deepEqual(list.map((p) => [p.key, p.what]), [
+    [day(10), "Gelber Sack"], [day(10), "Glas"], [day(10), "Hausmüll"], [day(10), "Papier"],
+  ], "the calendar's names win, a sensor without a counterpart stays");
+  assert.equal(sensorWhat(hass, "sensor.naechste_gelbe_tonne"), "Gelbe Tonne");
+  assert.equal(chipWhat(list.slice(0, 2)), "Gelber Sack, Glas");
+  assert.equal(chipWhat(list), "4 pickups");
+  assert.equal(chipWhat([]), "");
+});

@@ -1,7 +1,7 @@
 // Waste collection: the next pickups from a waste calendar (Waste Collection Schedule, an ICS calendar
 // named Abfall/Müll/Waste …) or sensors that count the days. A chip on Home the day before and on the day,
 // a popup with the next two weeks.
-import { h, icon, startOfDay, addDays, entityName } from "./util.js";
+import { h, icon, startOfDay, addDays, entityName, formatDate } from "./util.js";
 import { hideMatcher } from "./model.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
@@ -24,14 +24,17 @@ export function wasteSources(hass, hide) {
 }
 
 // Words in front of a sensor's name that only say "waste" ("Waste Collection Schedule Biomüll", "Müll Papier").
-const FILLER_WORDS = "(waste )?collection schedule|abfall(kalender)?|m(ü|ue)ll(abfuhr)?|waste|trash|garbage|afval";
+// "Nächste"/"Next" too (A243, #168): "Nächste Gelbe Tonne" is the yellow bin.
+const FILLER_WORDS = "(waste )?collection schedule|abfall(kalender)?|m(ü|ue)ll(abfuhr)?|waste|trash|garbage|afval|n(ä|ae)chste[rsn]?|next";
 const FILLER = new RegExp(`^(${FILLER_WORDS})\\b[\\s:·-]+`, "i");
 const ONLY_FILLER = new RegExp(`^(${FILLER_WORDS})$`, "i");
 
 /** What a day-count sensor is about: its name without the device name and without filler words in front. */
 export function sensorWhat(hass, id) {
   const name = entityName(hass, id) || "";
-  const rest = name.replace(FILLER, "").trim();
+  let rest = name;
+  // Filler can come twice ("Müll Nächste Restmülltonne").
+  for (let i = 0; i < 3 && FILLER.test(rest); i++) rest = rest.replace(FILLER, "").trim();
   return rest && !ONLY_FILLER.test(rest) ? rest.charAt(0).toUpperCase() + rest.slice(1) : name;
 }
 
@@ -82,18 +85,18 @@ export async function loadPickups(hass, fetchEvents, { days = 14, now = new Date
   const end = addDays(start, days);
   const out = [];
   const seen = new Set();
-  const add = (day, what) => {
+  const add = (day, what, src) => {
     if (!day || day < start || day >= end) return;
     const key = dayKey(day);
     const label = String(what || "").trim() || t("waste");
     if (seen.has(`${key}|${label.toLowerCase()}`)) return;
     seen.add(`${key}|${label.toLowerCase()}`);
-    out.push({ day, key, what: label, ...wasteKind(label) });
+    out.push({ day, key, what: label, src, ...wasteKind(label) });
   };
   for (const cal of calendars) {
     try {
       const evs = await fetchEvents(cal, start, end);
-      for (const ev of evs || []) add(eventDay(ev), ev.summary || ev.message);
+      for (const ev of evs || []) add(eventDay(ev), ev.summary || ev.message, "cal");
     } catch { /* that calendar can't be read: skip it */ }
   }
   for (const id of sensors) {
@@ -101,13 +104,22 @@ export async function loadPickups(hass, fetchEvents, { days = 14, now = new Date
     const n = Number(a.daysTo);
     if (!Number.isFinite(n)) continue;
     const day = addDays(start, n);
-    for (const what of sensorTypes(hass, id, day)) add(day, what);
+    for (const what of sensorTypes(hass, id, day)) add(day, what, "sensor");
   }
-  // The same pickup often comes twice, a little differently: from two calendars for the same town
-  // ("Biotonne" and "Biotonne in Townname"), or from a sensor and the calendar ("Collection Schedule
-  // Biomüll" and "Biomüll"). On one day, an entry that contains another one as whole words is that one.
+  return samePickups(out);
+}
+
+/**
+ * One pickup once (A243, #168). The same pickup often comes twice, a little differently: from two calendars
+ * for the same town ("Biotonne" and "Biotonne in Townname"), or from a sensor and the calendar ("Collection
+ * Schedule Biomüll" and "Biomüll"). On one day, an entry that contains another one as whole words is that one;
+ * and a sensor's entry goes when the calendar has the same kind of bin that day ("Gelber Sack" for "Gelbe
+ * Tonne"): the calendar's name wins. Sorted by day, then name.
+ */
+export function samePickups(out) {
   const words = (p) => ` ${p.what.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `;
-  const kept = out.filter((p) => !out.some((o) => o !== p && o.key === p.key && words(o).length < words(p).length && words(p).includes(words(o))));
+  const kept = out.filter((p) => !out.some((o) => o !== p && o.key === p.key && words(o).length < words(p).length && words(p).includes(words(o))))
+    .filter((p, _, all) => !(p.src === "sensor" && p.kind !== "other" && all.some((o) => o.src === "cal" && o.key === p.key && o.kind === p.kind)));
   return kept.sort((x, y) => x.day - y.day || x.what.localeCompare(y.what));
 }
 
@@ -149,6 +161,9 @@ export function nextPickups(list, done, now = new Date()) {
   return pickupDone(done, now) ? ahead.filter((p) => days(p) > 0) : ahead;
 }
 
+/** What the chip says for one day's pickups (A243): their names, or from three on just how many; the popup lists them all. */
+export const chipWhat = (same) => ((same || []).length >= 3 ? t("waste_n", { n: same.length }) : (same || []).map((p) => p.what).join(", "));
+
 /** The three ways the waste chip can be marked (#101). Off is the default. */
 export const WASTE_MARKS = ["off", "edge", "blink"];
 
@@ -167,7 +182,7 @@ export function whenText(hass, day, now = new Date()) {
   const d = Math.round((startOfDay(day) - startOfDay(now)) / 86400e3);
   if (d === 0) return t("today");
   if (d === 1) return t("tomorrow");
-  return day.toLocaleDateString(hass.locale?.language || "en", { weekday: "long", day: "numeric", month: "short" });
+  return formatDate(hass, day, { weekday: "long", day: "numeric", month: "short" });
 }
 
 /** The popup: the next two weeks, one line per day with a coloured bin for each kind. */

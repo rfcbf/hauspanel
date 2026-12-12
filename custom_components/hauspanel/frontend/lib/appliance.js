@@ -1,6 +1,6 @@
 // The appliance popup: washer, dryer and dishwasher with a moving drum, progress ring, time left,
 // when it is done, live power, maintenance hints and the last runs (WashData and Home Connect).
-import { h, icon, formatTime } from "./util.js";
+import { h, icon, formatTime, formatDate } from "./util.js";
 import { openMoreInfo } from "./domains.js";
 import { openSheet, plugPickDialog } from "./dialogs.js";
 import { watts, formatWatts, usageBlock, plugEntityFor, applianceSlots, applianceState, applianceLeft, houseAppliances, applianceHide } from "./usage.js";
@@ -467,11 +467,10 @@ export function openAppliance(ctx, dev, { plug } = {}) {
 
   lastRuns(ctx, dev).then((list) => {
     if (!list.length) return;
-    const lang = hass.locale?.language || "de";
     runs.append(h("div", { class: "hp-label" }, t("app_last_runs")),
       ...list.map((c) => {
         const st = new Date(c.start_time);
-        const when = st.toLocaleDateString(lang, { weekday: "short" }) + " " + clock(hass, st);
+        const when = formatDate(hass, st, { weekday: "short" }) + " " + clock(hass, st);
         return h("div", { class: "hp-app-run" },
           h("span", { class: "when" }, when),
           h("span", { class: "what" }, c.profile_name || t("app_unknown_program")),

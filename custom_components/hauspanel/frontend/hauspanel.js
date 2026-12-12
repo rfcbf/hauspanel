@@ -42,7 +42,7 @@ import { nightView } from "./lib/nightview.js";
 import { TimerClient } from "./lib/timers.js";
 import { renderPhone, isPhoneScreen, bindEdgeSwipe, roomsBand } from "./lib/phone.js";
 import { renderSecurityPanel, securityBar, securityStatePill, securityPages, bindPageSwipe } from "./lib/securitypanel.js";
-import { openSettings, CARD_COLORS, ACCENTS, BACKGROUNDS } from "./lib/settings.js";
+import { openSettings, CARD_COLORS, ACCENTS, BACKGROUNDS, agendaShown } from "./lib/settings.js";
 import { guarded, showChangeButtons } from "./lib/editlock.js";
 import { setLanguage, t, setLangBase } from "./lib/i18n.js";
 import { maybeWelcome } from "./lib/welcome.js";
@@ -512,6 +512,8 @@ class HausPanelElement extends HTMLElement {
   toggleEdit() {
     if (this.editing) {
       this.editing = false;
+      // A room opened from the Rooms overview to arrange it: back to the overview (A252).
+      if (this._arranging) { this.roomPage = null; this._arranging = false; }
       this.rerender();
       return;
     }
@@ -552,6 +554,15 @@ class HausPanelElement extends HTMLElement {
   holdRoom(areaId) {
     if (this.settings.s.roomPopup !== false || areaId === "_other") this.openRoom(areaId);
     else openRoomPopup(this, areaId);
+  }
+
+  /** In edit mode, a tap on a room in the Rooms overview opens its page to arrange it (A252, #179). */
+  arrangeRoom(areaId) {
+    if (!this.editing) return;
+    this.roomSel = areaId;
+    this.roomPage = areaId;
+    this._arranging = true;
+    this.rerender();
   }
 
   /** The full page of a room (in the Rooms tab, or on the phone on top of the current tab). */
@@ -605,16 +616,17 @@ class HausPanelElement extends HTMLElement {
     return [...this.model.areas.flatMap((a) => a.scenes), ...this.model.unassigned.scenes];
   }
 
-  /** Calendar and reminders buttons with their counters. */
+  /** Calendar and reminders buttons with their counters; each can be switched off on its own (#170). */
   agendaButtons() {
     const row = h("div", { class: "hp-head-row" });
-    if (!this.settings.s.header.agenda) return row;
-    if (this.agenda.calendars().length) {
+    const hdr = this.settings.s.header;
+    if (!agendaShown(hdr, "calendar") && !agendaShown(hdr, "reminders")) return row;
+    if (agendaShown(hdr, "calendar") && this.agenda.calendars().length) {
       const b = h("button", { class: "hp-icon-btn", "aria-label": t("calendar"), onclick: () => openCalendar(this) }, icon("mdi:calendar-blank-outline"), h("span", { class: "hp-badge" }));
       b.dataset.kind = "cal";
       row.append(b);
     }
-    if (this.agenda.todoLists().length) {
+    if (agendaShown(hdr, "reminders") && this.agenda.todoLists().length) {
       const b = h("button", { class: "hp-icon-btn", "aria-label": t("reminders"), onclick: () => openReminders(this) }, icon("mdi:format-list-checks"), h("span", { class: "hp-badge" }));
       b.dataset.kind = "rem";
       row.append(b);
@@ -732,7 +744,9 @@ class HausPanelElement extends HTMLElement {
       // that was a bar of 40 and nothing else. The state moves up there, so the cameras start a
       // whole row higher; the view then leaves its own copy out (securityView, `status`).
       const status = !(this.layout === "sidebar" && !this.narrow && side.status) && !(this.railSide && this.layout === "phone");
-      return { groups: [], top: securityView(this, this._securitySummary(), { status }), title: t("tab_security"), label: t("security") };
+      // The summary on top: always, only while something is open, or never (A240, #163); off leaves the open pills.
+      const summary = this.settings.s.secSummary === "off" ? false : this._securitySummary();
+      return { groups: [], top: securityView(this, summary, { status }), title: t("tab_security"), label: t("security") };
     }
     if (tab === "security") {
       // Cameras have their own order across rooms; the rest is arranged per room.
@@ -776,6 +790,7 @@ class HausPanelElement extends HTMLElement {
       if (box.dataset.sig === sig) return;
       box.dataset.sig = sig;
       box.classList.toggle("ok", ok);
+      box.style.display = this.settings.s.secSummary === "open" && ok && !this.editing ? "none" : "";
       box.replaceChildren(icon(ok ? "mdi:shield-check" : "mdi:shield-alert-outline", "hp-sec-icon"),
         h("div", {}, h("b", {}, ok ? t("everything_secure") : t("needs_attention")),
           h("small", {}, [unlocked.length ? t("unlocked_n", { n: unlocked.length }) : t("all_locked"),
@@ -824,6 +839,18 @@ class HausPanelElement extends HTMLElement {
       }
     }
     this._main.replaceChildren(view);
+    // Panel layout with its sidebar showing (A236): the sidebar runs the full height, the header floats beside it.
+    const sidePanel = this.layout === "sidebar" ? this._main.querySelector(".hp-layout-sidebar > .hp-side-panel") : null;
+    this._rootEl?.classList.toggle("side-full", !!sidePanel);
+    if (sidePanel) {
+      requestAnimationFrame(() => {
+        if (!sidePanel.isConnected) return;
+        const sb = sidePanel.getBoundingClientRect();
+        const rb = this._rootEl.getBoundingClientRect();
+        this._rootEl.style.setProperty("--hp-side-right", `${Math.round(sb.right - rb.left)}px`);
+        this._rootEl.style.setProperty("--hp-head-h", `${Math.round(this._header.getBoundingClientRect().height)}px`);
+      });
+    }
     // Next to the side status bar the head is 164 px tall whatever stands in it, and the bar is 40.
     // A screen with a slim row of its own gives it up to the band, and its content starts that much
     // higher. The security screen does the same with its state, built in the head itself.
@@ -853,7 +880,7 @@ class HausPanelElement extends HTMLElement {
     cancelAnimationFrame(this._fitFrame);
     if (this.isPhone || this.layout === "security") return; // phones scroll; the security layout sizes itself
     this._fitFrame = requestAnimationFrame(() => fitToScreen(this._main, { editing: this.editing, size: this.settings.device.tileSize, height: this.settings.device.tileHeight, cols: colsFor(this.settings.device, "home"), colsRoom: colsFor(this.settings.device, "room"),
-      colsRooms: colsFor(this.settings.device, "rooms") }));
+      colsRooms: colsFor(this.settings.device, "rooms"), roomRows: this.isPhone ? 0 : this.settings.device.roomRows || 0 }));
   }
 
   _applyLook() {
@@ -917,6 +944,8 @@ class HausPanelElement extends HTMLElement {
     hdr.replaceChildren();
     const menu = this.menuButton();
     this._clock = h("div", { class: "hp-clock" });
+    // The clock can be switched off for small screens (A250, #177); it keeps ticking for the date.
+    if (s.header.clock === false) this._clock.style.display = "none";
     this._date = s.header.date ? h("div", { class: "hp-date" }) : null;
     const left = h("div", { class: "hp-head-left" },
       this._date,
@@ -931,7 +960,9 @@ class HausPanelElement extends HTMLElement {
     const may = showChangeButtons(this);
     // The Focus home hides the left side: there the menu button sits in front of the gear.
     const menuRight = this.layout === "focus" ? this.menuButton("hp-menu-alt") : null;
-    hdr.append(left, h("div", { class: "hp-head-right" }, this._weatherPill, this.agendaButtons(), this._persons, may ? edit : null, menuRight, may ? gear : null));
+    // Panel layout (A236, #158, #159): the page's title sits in the header, next to the sidebar that runs the full height.
+    const title = this.layout === "sidebar" ? h("div", { class: "hp-head-title" }, this.tabLabel(this.tab)) : null;
+    hdr.append(...(title ? [title] : []), left, h("div", { class: "hp-head-right" }, this._weatherPill, this.agendaButtons(), this._persons, may ? edit : null, menuRight, may ? gear : null));
     this._tick(true);
   }
 
@@ -942,6 +973,8 @@ class HausPanelElement extends HTMLElement {
     hdr.replaceChildren();
     const menu = this.menuButton();
     this._clock = h("div", { class: "hp-clock" });
+    // The clock can be switched off for small screens (A250, #177); it keeps ticking for the date.
+    if (s.header.clock === false) this._clock.style.display = "none";
     this._date = s.header.date ? h("div", { class: "hp-date" }) : null;
     this._weatherPill = s.header.weather ? this._weatherEl() : null;
     this._persons = s.header.persons !== false ? h("div", { class: "hp-persons" }) : null;
@@ -968,6 +1001,8 @@ class HausPanelElement extends HTMLElement {
     const bar = h("div", { class: "hp-ph-bar" }, left, h("div", { class: "hp-ph-right" }, this._weatherPill, ...(showChangeButtons(this) ? [edit, gear] : [])));
 
     this._clock = h("div", { class: "hp-clock" });
+    // The clock can be switched off for small screens (A250, #177); it keeps ticking for the date.
+    if (s.header.clock === false) this._clock.style.display = "none";
     this._date = h("div", { class: "hp-date" });
     this._persons = s.header.persons !== false ? h("div", { class: "hp-persons" }) : null;
     let title;
@@ -1041,10 +1076,12 @@ class HausPanelElement extends HTMLElement {
     // Folded away (#117), the sidebar carries no tabs either, so the bar at the bottom takes them back.
     const inSide = side.tabs && this.layout === "sidebar" && !this.narrow && !this.editing
       && sideShownOn(side, this.tab) && !sideFolded(this.settings.device);
-    dock.hidden = !!inSide;
+    // Only one tab left (Home): no bar at the bottom outside edit mode, the edit button floats on its own (A250, #177).
+    const single = !this.editing && tabs.items.length <= 1;
+    dock.hidden = !!inSide || single;
     // No bar at the bottom: the sidebar and the page reach down to the bottom edge (#137).
-    this._rootEl?.classList.toggle("no-dock", !!inSide);
-    if (inSide) return;
+    this._rootEl?.classList.toggle("no-dock", !!inSide || single);
+    if (inSide || single) return;
     const box = h("div", { class: "hp-dock-tabs", dataset: { container: "dock" } });
     for (const key of tabs.items) {
       const b = h("button", { class: `hp-tab ${this.tab === key ? "active" : ""}`, dataset: { key } }, icon(this.tabIcon(key)), h("span", {}, this.tabLabel(key)));

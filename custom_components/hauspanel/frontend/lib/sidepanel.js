@@ -140,7 +140,7 @@ function agendaWidget(ctx, max = 4, days = 14) {
 }
 
 /** The parts of the panel, in order, separated by thin lines. */
-export function sideWidgets(ctx, { statusBlock, roomNav, selected, scenes, onNow }) {
+export function sideWidgets(ctx, { statusBlock, roomNav, selected, scenes, onNow, noRooms = false }) {
   const on = { ...SIDE_DEFAULTS, ...(ctx.settings.s.side || {}) };
   // The Rooms tab needs the room list to pick a room.
   const needRooms = selected && selected !== "overview";
@@ -162,7 +162,7 @@ export function sideWidgets(ctx, { statusBlock, roomNav, selected, scenes, onNow
     const sec = homeSecurity(ctx);
     if (sec) parts.push(h("div", { class: "hp-side-status" }, sec));
   }
-  if (on.rooms || needRooms) parts.push(roomNav(ctx, selected, { overview: true }));
+  if ((on.rooms && !noRooms) || needRooms) parts.push(roomNav(ctx, selected, { overview: true }));
   // Cameras last, live; the panel scrolls when they do not fit.
   // Fork da casa: com o lugar "Início", as câmeras vão para a tela Início, antes dos cômodos.
   const cam = camSetup(ctx.settings);

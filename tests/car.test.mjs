@@ -452,3 +452,168 @@ test("A212/A221: Volkswagen, Stellantis and Kia unchanged", () => {
   assert.equal(carSlots(kiaHouse(), "ev3").battery, "sensor.ev3_ev_battery_level");
   assert.equal(carText(kiaHouse(), "ev3"), "71 % · 402 km");
 });
+
+test("A231: a Nissan's horn, flash lights and distances by their keys; a petrol one's fuel range is the range", async () => {
+  const e = (key) => ({ device_id: "q", platform: "nissan_connect", translation_key: key });
+  const hass = nissanHouse({
+    states: { "button.qashqai_buzina": "unknown", "button.qashqai_piscar": "unknown", "sensor.qashqai_hoje": km(12), "sensor.qashqai_mes": km(340), "sensor.qashqai_autonomia_comb": km(610) },
+    entities: { "button.qashqai_buzina": e("honk_horn"), "button.qashqai_piscar": e("flash_lights"), "sensor.qashqai_hoje": e("daily_distance"),
+      "sensor.qashqai_mes": e("monthly_distance"), "sensor.qashqai_autonomia_comb": e("fuel_range") },
+  });
+  const s = carSlots(hass, "q");
+  assert.equal(s.horn, "button.qashqai_buzina");
+  assert.equal(s.flash, "button.qashqai_piscar");
+  assert.equal(s.distToday, "sensor.qashqai_hoje");
+  assert.equal(s.distMonth, "sensor.qashqai_mes");
+  assert.equal(s.range, "sensor.qashqai_autonomia_comb", "a petrol Nissan: the fuel range");
+  const leaf = nissanHouse({ states: { "sensor.leaf_bateria": pct(55), "sensor.leaf_comb": km(10) },
+    entities: { "sensor.leaf_bateria": e("battery_level"), "sensor.leaf_comb": e("fuel_range") } });
+  assert.equal(carSlots(leaf, "q").range, "sensor.qashqai_autonomia", "an electric one keeps the range with the air conditioning off");
+});
+
+test("A231: a fuel sensor picked by hand stands in for a missing tank, the picture address is checked", async () => {
+  const { withCarPick, carImageUrl, carTilePct, carFuelCandidates } = await import(LIB + "car.js");
+  const hass = nissanHouse({ states: { "sensor.tank_float": pct(42), "sensor.phone_battery": { state: "80", attributes: { unit_of_measurement: "%", device_class: "battery" } } } });
+  const pick = { fuel: "sensor.tank_float" };
+  assert.equal(withCarPick(hass, carSlots(hass, "q"), pick).fuel, "sensor.tank_float");
+  assert.equal(withCarPick(hass, carSlots(hass, "q"), { fuel: "sensor.gone" }).fuel, undefined, "a pick that is gone does nothing");
+  assert.equal(carTilePct(hass, "q", pick), 42);
+  assert.equal(carText(hass, "q", pick), "42 % · 540 km");
+  assert.equal(carTilePct(hass, "q"), null, "without the pick as before");
+  assert.deepEqual(carFuelCandidates(hass, "q").map((x) => [x.id, x.group]), [["sensor.tank_float", "fuel"]], "no battery, only % sensors");
+  assert.equal(carImageUrl("/local/qashqai.png"), "/local/qashqai.png");
+  assert.equal(carImageUrl("https://example.com/car.jpg"), "https://example.com/car.jpg");
+  assert.equal(carImageUrl("javascript:alert(1)"), null);
+  assert.equal(carImageUrl("//evil.example/x.png"), null);
+  assert.equal(carImageUrl("data:image/png;base64,xx"), null);
+  assert.equal(carImageUrl(""), null);
+});
+
+test("A233: a Toyota with German ids is a car by its keys; doors per seat, the bonnet apart; other platforms and other cars unchanged", async () => {
+  const e = (key, extra = {}) => ({ device_id: "y", platform: "toyota", translation_key: key, ...extra });
+  const bs = (state, device_class) => ({ state, attributes: { device_class } });
+  const hass = fakeHass({
+    states: { "sensor.yaris_batterieladestand": pct(71), "sensor.yaris_kraftstoffstand": pct(40), "sensor.yaris_gesamtreichweite": km(620),
+      "sensor.yaris_elektrische_reichweite": km(60), "sensor.yaris_kilometerstand": km(15000), "device_tracker.yaris_parkposition": "home",
+      "sensor.yaris_ladestatus_x": "charging", "sensor.yaris_heute": km(23), "sensor.yaris_monat": km(410),
+      "binary_sensor.yaris_fahrertur": bs("on", "door"), "binary_sensor.yaris_motorhaube_x": bs("on", "door"), "binary_sensor.yaris_fahrerschloss": bs("off", "lock") },
+    entities: { "sensor.yaris_batterieladestand": e("battery_level"), "sensor.yaris_kraftstoffstand": e("fuel_level"), "sensor.yaris_gesamtreichweite": e("total_range"),
+      "sensor.yaris_elektrische_reichweite": e("battery_range"), "sensor.yaris_kilometerstand": e("odometer"), "device_tracker.yaris_parkposition": e("parking_location"),
+      "sensor.yaris_ladestatus_x": e("charging_status"), "sensor.yaris_heute": e("current_day_statistics"), "sensor.yaris_monat": e("current_month_statistics"),
+      "binary_sensor.yaris_fahrertur": e("driverseat_door"), "binary_sensor.yaris_motorhaube_x": e("hood"), "binary_sensor.yaris_fahrerschloss": e("driverseat_lock") },
+  });
+  assert.ok(carDevices(hass).includes("y"));
+  const s = carSlots(hass, "y");
+  assert.equal(s.battery, "sensor.yaris_batterieladestand");
+  assert.equal(s.fuel, "sensor.yaris_kraftstoffstand");
+  assert.equal(s.range, "sensor.yaris_gesamtreichweite");
+  assert.equal(s.mileage, "sensor.yaris_kilometerstand");
+  assert.equal(s.tracker, "device_tracker.yaris_parkposition");
+  assert.equal(s.distToday, "sensor.yaris_heute");
+  assert.ok(carCharging(hass, s));
+  const con = carOpenings(hass, "y");
+  assert.deepEqual(con.open.sort(), ["car_bonnet", "car_door"]);
+  assert.equal(con.unlocked, 0);
+  // Only the electric range: that is the range.
+  delete hass.states["sensor.yaris_gesamtreichweite"];
+  delete hass.entities["sensor.yaris_gesamtreichweite"];
+  assert.equal(carSlots(hass, "y").range, "sensor.yaris_elektrische_reichweite");
+  // Another platform with these keys: not a Toyota.
+  for (const x of Object.values(hass.entities)) x.platform = "other_car";
+  assert.equal(carPlatform(hass, "y"), null);
+});
+
+// A246 (#172): a Škoda Enyaq from the core skoda integration, ids in German, keys from its source.
+const skodaHouse = (platform = "skoda", { doors = "off", windows = "off", bonnet = "off", trunk = "off", lock = "off", charging = "on", plug = "on", end = null } = {}) => {
+  const e = (id, key) => ({ device_id: "enyaq", platform, translation_key: key, entity_id: id });
+  const ents = {
+    "sensor.enyaq_ladestand": ["battery_percentage", pct(71)],
+    "sensor.enyaq_gesamtreichweite": ["total_range", km(402)],
+    "sensor.enyaq_elektroreichweite": ["electric_range", km(180)],
+    "sensor.enyaq_kilometerstand": ["mileage", km(12345)],
+    "sensor.enyaq_ladezustand": ["charging_state", { state: charging === "on" ? "charging" : "notReadyForCharging", attributes: {} }],
+    "sensor.enyaq_ladeleistung": ["charging_power", { state: "7.2", attributes: { unit_of_measurement: "kW" } }],
+    "sensor.enyaq_ladeende": ["remaining_time_to_full_battery", { state: end ?? "unknown", attributes: { device_class: "timestamp" } }],
+    "number.enyaq_ladelimit": ["charge_limit", { state: "80", attributes: {} }],
+    "binary_sensor.enyaq_ladekabel": ["charging_cable", bin(plug, "plug")],
+    "switch.enyaq_laden": ["charging", { state: charging, attributes: {} }],
+    "binary_sensor.enyaq_tueren": ["doors", bin(doors, "door")],
+    "binary_sensor.enyaq_fenster": ["windows", bin(windows, "window")],
+    "binary_sensor.enyaq_schiebedach": ["sunroof", bin("off", "window")],
+    "binary_sensor.enyaq_kofferraum": ["trunk", bin(trunk, "opening")],
+    "binary_sensor.enyaq_motorhaube": ["bonnet", bin(bonnet, "opening")],
+    "binary_sensor.enyaq_verriegelung": [null, bin(lock, "lock")],
+    "device_tracker.enyaq_parkposition": [null, { state: "home", attributes: {} }],
+  };
+  return fakeHass({
+    devices: { enyaq: { name: "Enyaq" } },
+    entities: Object.fromEntries(Object.entries(ents).map(([id, [key]]) => [id, key ? e(id, key) : { device_id: "enyaq", platform, entity_id: id }])),
+    states: Object.fromEntries(Object.entries(ents).map(([id, [, st]]) => [id, st])),
+  });
+};
+
+test("A246: a Škoda with German ids is a car by its keys, whatever language they are in (#172)", async () => {
+  const { chargeLeftMin } = await import(LIB + "popkit.js");
+  const { carCharging, carTilePct } = await import(LIB + "car.js");
+  const hass = skodaHouse();
+  assert.deepEqual(carDevices(hass), ["enyaq"]);
+  assert.equal(carPlatform(hass, "enyaq"), "skoda");
+  assert.equal(isKnownCar(hass, "enyaq"), true);
+  assert.equal(isVwCar(hass, "enyaq"), false);
+  const s = carSlots(hass, "enyaq");
+  assert.equal(s.battery, "sensor.enyaq_ladestand");
+  assert.equal(s.range, "sensor.enyaq_gesamtreichweite");
+  assert.equal(s.erange, "sensor.enyaq_elektroreichweite");
+  assert.equal(s.fuel, undefined, "an electric car has no tank");
+  assert.equal(s.mileage, "sensor.enyaq_kilometerstand");
+  assert.equal(s.chargeState, "sensor.enyaq_ladezustand");
+  assert.equal(s.chargePower, "sensor.enyaq_ladeleistung");
+  assert.equal(s.chargeLeft, "sensor.enyaq_ladeende");
+  assert.equal(s.chargeLimit, "number.enyaq_ladelimit");
+  assert.equal(s.cable, "binary_sensor.enyaq_ladekabel");
+  assert.equal(s.charging, "switch.enyaq_laden");
+  assert.equal(s.tracker, "device_tracker.enyaq_parkposition", "the tracker is found through the device, it has no key");
+  assert.equal(carText(hass, "enyaq"), "Charging · 71 % · 402 km");
+  assert.equal(carCharging(hass, s), true);
+  assert.equal(carTilePct(hass, "enyaq"), 71);
+  const at = (min) => new Date(Date.now() + min * 60000).toISOString();
+  const soon = skodaHouse("skoda", { end: at(95) });
+  assert.equal(Math.round(chargeLeftMin(soon, carSlots(soon, "enyaq").chargeLeft)), 95, "the full-charge moment becomes minutes");
+  // The plug sensor decides the plug line, like everywhere else.
+  assert.equal(cableIn(hass, s.cable), true);
+  assert.equal(plugKey(hass, s), "car_plugged");
+  const off = skodaHouse("skoda", { plug: "off", charging: "off" });
+  assert.equal(plugKey(off, carSlots(off, "enyaq")), "car_not_plugged");
+  assert.equal(carCharging(off, carSlots(off, "enyaq")), false);
+  assert.equal(carText(off, "enyaq"), "71 % · 402 km");
+  // A petrol Škoda: the tank and the combined range, the ring shows the battery only with one.
+  const petrol = skodaHouse("skoda", { charging: "off", plug: "off" });
+  petrol.states["sensor.enyaq_tankfullstand"] = { entity_id: "sensor.enyaq_tankfullstand", state: "45", attributes: { unit_of_measurement: "%" } };
+  petrol.entities["sensor.enyaq_tankfullstand"] = { entity_id: "sensor.enyaq_tankfullstand", device_id: "enyaq", platform: "skoda", translation_key: "fuel_level" };
+  assert.equal(carSlots(petrol, "enyaq").fuel, "sensor.enyaq_tankfullstand");
+  assert.equal(carText(petrol, "enyaq"), "71 % · 402 km", "a hybrid keeps the battery");
+});
+
+test("A246: a Škoda's bonnet open counts as nothing open; doors, windows and the lock count (#172)", () => {
+  assert.deepEqual(carOpenings(skodaHouse(), "enyaq"), { open: [], locks: 1, unlocked: 0 });
+  assert.deepEqual(carOpenings(skodaHouse("skoda", { doors: "on" }), "enyaq"), { open: ["car_door"], locks: 1, unlocked: 0 });
+  assert.deepEqual(carOpenings(skodaHouse("skoda", { windows: "on" }), "enyaq"), { open: ["car_window"], locks: 1, unlocked: 0 });
+  assert.deepEqual(carOpenings(skodaHouse("skoda", { lock: "on" }), "enyaq"), { open: [], locks: 1, unlocked: 1 });
+  // The bonnet and the trunk come as device_class opening: they are never counted as open (like A98 with the bonnet lock).
+  assert.deepEqual(carOpenings(skodaHouse("skoda", { bonnet: "on" }), "enyaq"), { open: [], locks: 1, unlocked: 0 });
+  assert.deepEqual(carOpenings(skodaHouse("skoda", { trunk: "on" }), "enyaq"), { open: [], locks: 1, unlocked: 0 });
+  assert.deepEqual(carOpenings(skodaHouse("skoda", { bonnet: "on", trunk: "on", doors: "on" }), "enyaq"), { open: ["car_door"], locks: 1, unlocked: 0 });
+});
+
+test("A246: the same entities from another platform are not read by translation_key (#172)", () => {
+  const hass = skodaHouse("template");
+  assert.equal(carPlatform(hass, "enyaq"), null);
+  assert.equal(isKnownCar(hass, "enyaq"), false);
+  const s = carSlots(hass, "enyaq");
+  assert.equal(s.battery, undefined, "no translation keys read for an unknown platform");
+  assert.equal(s.charging, undefined, "the charging switch has no name pattern of its own");
+  // The plug still comes through the name fallback (_ladekabel), as for any car read by name — but
+  // without a battery, fuel level or range it is no car.
+  assert.equal(s.cable, "binary_sensor.enyaq_ladekabel");
+  assert.deepEqual(carDevices(hass), [], "without a battery or fuel level it is no car");
+});

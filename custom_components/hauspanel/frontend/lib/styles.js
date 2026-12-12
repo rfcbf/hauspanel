@@ -941,6 +941,8 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 /* A folded block: its heading stays, its rows wait. */
 .hp-set-block.folded > .hp-set-section, .hp-set-block.folded > .hp-set-hint { display: none; }
 .hp-set-head[role="button"] { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px; }
+.hp-fold-head ha-icon:last-child { transition: transform .15s; }
+.hp-foldbox.open > .hp-fold-head ha-icon:last-child { transform: rotate(90deg); }
 .hp-set-fold-go { margin-left: auto; color: var(--hp-faint); --mdc-icon-size: 20px; transition: transform .15s; }
 .hp-set-block.folded .hp-set-fold-go { transform: rotate(-90deg); }
 /* The bar over a page on a phone: back to the list, and the name of the page. */
@@ -1242,6 +1244,8 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-rooms-all.rows { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
 .hp-rooms-all.compact { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
 .hp-rooms-all > .hp-roomcard { min-height: 150px; }
+/* A set number of rows of room cards (A237): every card as tall as the rows allow. */
+.hp-rooms-all.cards.rowsfit > .hp-roomcard { height: var(--hp-roomcard-h); min-height: 0; }
 /* "Fit to screen": compact rows; fit.js sets the columns, the row height (--hp-fr-h) and a scale (--hp-fr-s) */
 .hp-rooms-all.fit { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; --s: var(--hp-fr-s, 1); }
 .hp-rooms-all.fit > .hp-ph-room.mini { height: var(--hp-fr-h, 58px); min-height: 0; gap: calc(8px * var(--s)); padding: 0 calc(6px * var(--s)) 0 calc(8px * var(--s)); }
@@ -1866,6 +1870,19 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .layout-sidebar.no-dock .hp-side-main:not(.hp-fitted) { padding-bottom: 18px !important; }
 .layout-sidebar .hp-dock { left: 50%; }
 .hp-side-main > .hp-side-title { font-size: 30px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 12px; }
+/* Panel layout with its sidebar (A236, #158, #159): the sidebar runs the full height of the screen; the header, the
+   page and the tab bar sit beside it, and the page's title moves into the header. */
+.hp-head-title { display: none; }
+.side-full.layout-sidebar .hp-header { position: absolute; top: 0; right: 0; left: calc(var(--hp-side-right, 328px) + 26px); padding-left: 0; z-index: 4; align-items: center; }
+.side-full.layout-sidebar .hp-head-title { display: block; font-size: 30px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; padding-top: 14px; }
+.side-full.layout-sidebar .hp-head-right { flex: none; }
+.side-full.layout-sidebar { grid-template-rows: minmax(0, 1fr); }
+.side-full .hp-layout-sidebar { padding-top: 0; padding-bottom: 0; }
+.side-full .hp-side-panel { margin-bottom: 18px; }
+.side-full.layout-sidebar .hp-side-main { padding-top: var(--hp-head-h, 80px) !important; }
+.side-full .hp-side-main > .hp-side-title, .side-full .hp-rooms-title, .side-full .hp-page-head { display: none !important; }
+.side-full .hp-rooms-top.side { justify-content: flex-end; }
+.side-full.layout-sidebar .hp-dock { left: calc(50% + var(--hp-side-right, 328px) / 2); max-width: calc(100% - var(--hp-side-right, 328px) - 60px); }
 .layout-sidebar .hp-side-main > .hp-scenes-block { margin-right: 0 !important; }
 .layout-sidebar .hp-side-main > .hp-scenes-block .hp-label { display: flex !important; }
 .hp-page-nav { display: flex; flex-direction: column; gap: 2px; }
@@ -2033,6 +2050,19 @@ ha-icon.hp-rc-touch-ic { --mdc-icon-size: 40px; opacity: .3; pointer-events: non
 .hp-qrow-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .hp-qrow-text b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hp-qrow-text small { color: rgba(247,239,233,.55); font-size: 12.5px; }
+/* Room popup → Customise: the chips of a device on a line of their own under its name (A241). */
+.hp-qrow-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* Media overview (A255): the cover in place of the icon. */
+.hp-ov-ic .hp-ov-cover { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+.hp-ov-ic .hp-ov-cover[hidden] { display: none; }
+/* Camera clips without Frigate (A239). */
+.hp-cam-clips { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.hp-vis-item .hp-vis-noimg { display: grid; place-items: center; width: 100%; height: 100%; min-height: 70px; color: var(--hp-faint); --mdc-icon-size: 28px; }
+/* Leaving home → actions (A244): one tick per script, scene or vacuum. */
+.hp-leave-acts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.hp-leave-act { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 0; background: rgba(255,255,255,.05); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hp-leave-act ha-icon { --mdc-icon-size: 20px; color: var(--hp-faint); }
+.hp-leave-act.on ha-icon { color: var(--hp-accent); }
 /* A notification's own text: several lines, as it was written. */
 .hp-note-body { margin-top: 4px; font-size: 13px; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
 .hp-qrow-val { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -3433,8 +3463,9 @@ a.hp-parcel-row { color: inherit; text-decoration: none; }
 .hp-saver.photos .hp-saver-time { font-size: clamp(56px, 11vw, 140px); }
 .hp-saver.photos .hp-saver-ev { justify-content: flex-start; }
 
-/* Long room names (Settings → Rooms): wrapped onto a second line next to the buttons, hyphenated in HA's language. */
-.hp-roomcard.names-wrap:not(.short) .hp-roomcard-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; hyphens: auto; }
+/* Long room names (Settings → Rooms): wrapped onto a second line next to the buttons, hyphenated in HA's language;
+   a word too long for the line breaks onto the second one where hyphenation can't (A232, #141), cut only at its end. */
+.hp-roomcard.names-wrap:not(.short) .hp-roomcard-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; hyphens: auto; overflow-wrap: anywhere; }
 .hp-roomcard.names-wrap:not(.short) .hp-roomcard-name.one { display: block; white-space: nowrap; text-overflow: ellipsis; }
 
 /* ---- christmas */

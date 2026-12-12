@@ -1,5 +1,5 @@
 // Family calendar and reminders: counts by the clock, month view, reminders sheet, Today card.
-import { h, icon, sameDay, startOfDay, addDays, formatTime, formatDate } from "./util.js";
+import { h, icon, sameDay, startOfDay, addDays, formatTime, formatDate, firstWeekday } from "./util.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
 
@@ -240,7 +240,7 @@ export function openCalendar(ctx) {
   const prev = h("button", { class: "hp-round ghost", "aria-label": t("previous") }, icon("mdi:chevron-left"));
   const next = h("button", { class: "hp-round ghost", "aria-label": t("next") }, icon("mdi:chevron-right"));
   const todayBtn = h("button", { class: "hp-chip" }, t("today"));
-  const firstDay = hass.locale?.first_weekday === "sunday" ? 0 : 1;
+  const firstDay = firstWeekday(hass);
 
   const drawDay = () => {
     dayList.replaceChildren(
@@ -252,7 +252,7 @@ export function openCalendar(ctx) {
   const draw = () => {
     title.textContent = formatDate(hass, month, { month: "long", year: "numeric" });
     grid.replaceChildren();
-    const base = new Date(2024, 0, 1 + ((firstDay + 6) % 7)); // a Monday or Sunday
+    const base = new Date(2024, 0, 1 + ((firstDay + 6) % 7)); // the week starts here: Monday, Sunday or another day
     for (let i = 0; i < 7; i++) grid.append(h("div", { class: "hp-wd" }, formatDate(hass, addDays(base, i), { weekday: "short" })));
     const offset = (month.getDay() - firstDay + 7) % 7;
     const start = addDays(month, -offset);

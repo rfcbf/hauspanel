@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
     frame: true,
     glass: true,
   },
-  header: { date: true, weather: true, agenda: true, persons: true },
+  header: { clock: true, date: true, weather: true, agenda: true, persons: true },
   todayCard: true,
   onNow: true, // the "On now" block on the Home screen
   side: { weather: true, agenda: true, status: true, rooms: false }, // left panel of the Sidebar layout
@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS = {
  * the Security page shows, doorbell, baby monitor, calendars and weather … Copying "the house" from
  * another panel takes these; looks, order and the Home screen stay as they are.
  */
-export const HOUSE_KEYS = ["hide", "secAllow", "doorbell", "baby", "calendars", "calColors", "todayMax", "onNow", "onNowMax", "airLimits", "todos", "camControl", "headerPersons", "fuel", "links", "todoDone", "hueGroups", "weather", "meters", "maintIgnore", "nightCheck", "wasteDone", "wasteMark", "wasteAlways", "appliancesAlways", "homeBlocks", "poolPick", "sceneConfirm", "energyPick", "gridMerge", "notices", "modes", "leaveSkip", "leaveAdd", "uncounted", "tapToggle", "confirmSwitch", "windowHeat", "airHint", "hazardHint", "haNotes", "editLock", "editPin", "xmas", "plugPick", "powerDevices", "roomPower", "roomPowerEnergy", "weatherTemp", "roomClimate", "roomPics", "personMap", "personTravel", "adminRules"];
+export const HOUSE_KEYS = ["hide", "secAllow", "doorbell", "baby", "calendars", "calColors", "todayMax", "onNow", "onNowMax", "airLimits", "todos", "camControl", "headerPersons", "fuel", "links", "todoDone", "hueGroups", "weather", "meters", "maintIgnore", "nightCheck", "wasteDone", "wasteMark", "wasteAlways", "appliancesAlways", "homeBlocks", "poolPick", "carPick", "secSummary", "camClips", "sceneConfirm", "energyPick", "gridMerge", "notices", "modes", "leaveSkip", "leaveAdd", "uncounted", "tapToggle", "confirmSwitch", "windowHeat", "airHint", "hazardHint", "haNotes", "editLock", "editPin", "xmas", "plugPick", "powerDevices", "roomPower", "roomPowerEnergy", "weatherTemp", "roomClimate", "roomPics", "personMap", "personTravel", "adminRules"];
 const houseContainer = (k) => k.startsWith("security:");
 
 /** The settings after taking `from` (another panel's) into `to`: "house" or "all". Neither is changed. */

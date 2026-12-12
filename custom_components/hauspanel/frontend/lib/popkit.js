@@ -1,5 +1,5 @@
 // Small parts the big popups share: progress ring, stat boxes, hints, level bars, a history chart and two-tap buttons.
-import { h, icon, formatTime } from "./util.js";
+import { h, icon, formatTime, formatDate } from "./util.js";
 import { t } from "./i18n.js";
 
 export const SVGNS = "http://www.w3.org/2000/svg";
@@ -51,6 +51,14 @@ export const num = (hass, id) => {
 };
 /** Minutes per unit a duration sensor may report in (none given: minutes). Anything else we don't read. */
 const PER_MIN = { "": 1, s: 1 / 60, min: 1, h: 60 };
+/** A duration sensor in minutes, by its unit (s, min, h; none given: minutes). null when it isn't a number or the unit is unknown. */
+export function durationMin(hass, id) {
+  const st = id && hass.states[id];
+  const v = Number(st?.state);
+  if (!st || st.state === "" || !Number.isFinite(v)) return null;
+  const f = PER_MIN[String(st.attributes?.unit_of_measurement || "").trim().toLowerCase()];
+  return f ? v * f : null;
+}
 /**
  * How long a charge still has to run, in minutes, for a car and a wallbox alike: a duration in a unit we
  * know, or the moment it will be done (a timestamp, as Stellantis sends it). null when there is no such
@@ -84,7 +92,7 @@ export function ago(hass, when) {
   if (s < 90) return t("pk_just_now");
   if (s < 3600) return t("pk_min_ago", { n: Math.round(s / 60) });
   if (s < 86400 * 0.75) return t("pk_h_ago", { n: Math.round(s / 3600) });
-  return d.toLocaleDateString(hass.locale?.language || "de", { weekday: "short" }) + " " + clock(hass, d);
+  return formatDate(hass, d, { weekday: "short" }) + " " + clock(hass, d);
 }
 
 /** How long since, as a duration: "12 min", "3 Std.", "2 Tagen". */

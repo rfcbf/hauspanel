@@ -29,3 +29,26 @@ test("A217: picks by hand beat the automatic ones; a pick that is gone falls bac
   assert.equal(s.ph, "sensor.pool_ph", "the picked one is gone: the pool's own");
   assert.equal(poolSlots(hass, "p", { other: { temp: "sensor.garden_water" } }).temp, "sensor.pool_temperature");
 });
+
+test("A230: picking by hand offers what fits, the pool's own entities first, then pool ones, then the rest", async () => {
+  const { poolCandidates } = await import(LIB + "pool.js");
+  const hass = fakeHass({
+    states: {
+      "sensor.bayrol_water": { state: "27", attributes: { device_class: "temperature", unit_of_measurement: "°C" } },
+      "sensor.pool_temp_float": { state: "26", attributes: { device_class: "temperature", unit_of_measurement: "°C" } },
+      "sensor.kitchen_temperature": { state: "21", attributes: { device_class: "temperature", unit_of_measurement: "°C" } },
+      "sensor.kitchen_humidity": { state: "50", attributes: { device_class: "humidity", unit_of_measurement: "%" } },
+      "sensor.bayrol_ph": { state: "7.2", attributes: { unit_of_measurement: "pH" } },
+      "sensor.other_ph": { state: "7.0", attributes: { device_class: "ph" } },
+      "sensor.bayrol_redox": { state: "700", attributes: { unit_of_measurement: "mV" } },
+      "climate.pool_heat": "heat",
+    },
+    entities: { "sensor.bayrol_water": { device_id: "bay" }, "sensor.bayrol_ph": { device_id: "bay" }, "sensor.bayrol_redox": { device_id: "bay" } },
+  });
+  assert.deepEqual(poolCandidates(hass, "bay", "temp").map((x) => [x.id, x.group]),
+    [["sensor.bayrol_water", "device"], ["sensor.pool_temp_float", "pool"], ["sensor.kitchen_temperature", "other"]]);
+  assert.deepEqual(poolCandidates(hass, "bay", "ph").map((x) => x.id), ["sensor.bayrol_ph", "sensor.other_ph"]);
+  assert.deepEqual(poolCandidates(hass, "bay", "redox").map((x) => x.id), ["sensor.bayrol_redox"]);
+  assert.deepEqual(poolCandidates(hass, "bay", "heater").map((x) => x.id), ["climate.pool_heat"]);
+  assert.deepEqual(poolCandidates(hass, "bay", "nope"), []);
+});

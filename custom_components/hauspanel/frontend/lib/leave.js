@@ -18,7 +18,16 @@ const UNDO_SCENE = "hauspanel_leave_undo";
 const UNDO_HOURS = 12;
 const OPENINGS = ["door", "window", "garage_door", "opening"];
 /** Sockets and players (a TV, a receiver, a coffee machine) go off when leaving only if picked by hand. */
-export const EXTRA_DOMAINS = ["switch", "media_player"];
+export const EXTRA_DOMAINS = ["switch", "media_player", "script", "scene", "vacuum"];
+/**
+ * Picked by hand too, but things to run rather than to switch off (A244, #169): a script (the alarm, say, since
+ * HausPanel never types a code), a scene, a robot vacuum to start once everyone is out. Each has its own tick, off
+ * to begin with, and runs only with "Do it all"; none counts on the chip or goes into the snapshot for Undo.
+ */
+export const ACTION_DOMAINS = ["script", "scene", "vacuum"];
+export const isAction = (id) => ACTION_DOMAINS.includes(domainOf(id));
+/** The service that runs an action. */
+export const actionCall = (id) => ({ script: ["script", "turn_on"], scene: ["scene", "turn_on"], vacuum: ["vacuum", "start"] })[domainOf(id)] || null;
 const PLAYER_OFF = ["off", "standby", "unavailable", "unknown"];
 const TURN_OFF = 256;
 const PAUSE = 1;
@@ -61,8 +70,9 @@ export function leaveItems(ctx, hass) {
   const all = Object.keys(hass.states);
   // Sockets and players picked by hand. A socket shown as "meter only" is never switched, so it is left out.
   const picked = extraIds(ctx.settings?.s);
-  const extra = picked.filter((id) => keep(id) && !hass.entities?.[id]?.hidden
+  const extra = picked.filter((id) => !isAction(id) && keep(id) && !hass.entities?.[id]?.hidden
     && !(domainOf(id) === "switch" && ctx.settings?.s?.meters?.[id]) && extraOn(hass, id));
+  const actions = picked.filter((id) => isAction(id) && hass.states[id] && hass.states[id].state !== "unavailable");
   const isExtra = new Set(picked);
   const lights = countedLights(ctx.settings?.s, m.lights).filter((id) => keep(id) && inHouse(id) && isOn(hass.states[id]));
   // A picked player belongs to its own group, not to the music as well.
@@ -85,7 +95,7 @@ export function leaveItems(ctx, hass) {
   const heat = all.filter((id) => keep(id) && domainOf(id) === "climate" && inHouse(id) && !hass.entities?.[id]?.hidden && isHeating(hass.states[id]));
   // Only what is still there: an entity that has vanished should not keep a line in the window.
   const skipped = [...skip].filter((id) => hass.states[id]);
-  return { lights, media, extra, open, tilted, locks, covers, heat, apps, skipped,
+  return { lights, media, extra, actions, open, tilted, locks, covers, heat, apps, skipped,
     count: lights.length + media.length + extra.length + open.length + tilted.length + locks.length + covers.length + heat.length };
 }
 
@@ -101,6 +111,8 @@ export function openLeave(ctx) {
   const name = (id) => ctx.hass.states[id]?.attributes.friendly_name || id;
   const room = (id) => ctx.model.areaById.get(ctx.model.areaOf[id])?.name || "";
   const picks = { lights: true, media: true, extra: true, locks: true, covers: false, heat: false };
+  // Actions are ticked one by one, none to begin with, so nothing runs unasked (A244).
+  const runs = new Set();
   const body = h("div", { class: "hp-leave" });
   const sheet = openSheet(ctx, { title: t("leave_title"), cls: "appliance leave" });
   const go = btn("mdi:home-export-outline", t("leave_go"), "primary");
@@ -135,6 +147,21 @@ export function openLeave(ctx) {
         ids.length > max ? h("span", { class: "it more" }, `+${ids.length - max}`) : null));
   };
 
+  // One tick per action, off to begin with.
+  const actionGroup = (ids) => {
+    if (!ids.length) return null;
+    const rows = ids.map((id) => {
+      const on = runs.has(id);
+      const r = h("button", { class: `hp-leave-act ${on ? "on" : ""}` }, icon(on ? "mdi:checkbox-marked-circle" : "mdi:checkbox-blank-circle-outline"),
+        h("span", {}, label(id)));
+      r.addEventListener("click", () => { if (runs.has(id)) runs.delete(id); else runs.add(id); draw(ctx.hass); });
+      return r;
+    });
+    return h("div", { class: `hp-leave-group actions ${ids.some((id) => runs.has(id)) ? "" : "skip"}` },
+      h("div", { class: "head" }, h("span", { class: "ic" }, icon("mdi:play-circle-outline")), h("div", { class: "txt" }, h("b", {}, t("leave_actions")), h("small", {}, t("leave_actions_sub")))),
+      h("div", { class: "hp-leave-acts" }, ...rows));
+  };
+
   const draw = (hs) => {
     wx.update();
     const it = leaveItems(ctx, hs);
@@ -147,6 +174,7 @@ export function openLeave(ctx) {
       group("lights", "mdi:lightbulb-on-outline", t("leave_lights", { n: it.lights.length }), it.lights, { sub: t("leave_lights_sub"), tap: true }),
       group("media", "mdi:music", t("leave_media", { n: it.media.length }), it.media, { sub: t("leave_media_sub"), tap: true }),
       group("extra", "mdi:power-plug-outline", t("leave_extra", { n: it.extra.length }), it.extra, { sub: t("leave_extra_sub"), tap: true }),
+      actionGroup(it.actions),
       group("apps", "mdi:washing-machine", t("leave_apps", { n: it.apps.length }), it.apps.map((a) => `${a.name} · ${a.text}`), { action: false, sub: t("leave_apps_sub") }),
     ].filter(Boolean);
     // Devices left alone sit at the bottom, after the all-clear if there is nothing else to do.
@@ -155,7 +183,8 @@ export function openLeave(ctx) {
     body.replaceChildren(...shown);
     hint.hidden = !shown.some((g) => g.querySelector?.(".it.tap"));
     const todo = (picks.lights && it.lights.length) || (picks.media && it.media.length) || (picks.extra && it.extra.length)
-      || (picks.locks && it.locks.length) || (picks.covers && it.covers.length) || (picks.heat && it.heat.length);
+      || (picks.locks && it.locks.length) || (picks.covers && it.covers.length) || (picks.heat && it.heat.length)
+      || it.actions.some((id) => runs.has(id));
     go.disabled = !todo;
     const u = undoInfo(hs);
     undo.hidden = !u;
@@ -189,6 +218,12 @@ export function openLeave(ctx) {
         const sb = heatSetback(ctx.hass.states[id]);
         ctx.hass.callService("climate", sb.service, { entity_id: id, ...sb.data });
       }
+      // Last, the actions that were ticked (A244): a script, a scene, the vacuum.
+      for (const id of it.actions.filter((x) => runs.has(x))) {
+        const [dom, svc] = actionCall(id);
+        ctx.hass.callService(dom, svc, { entity_id: id });
+      }
+      runs.clear();
       ctx.toast?.(t("leave_done"));
     } catch (e) {
       ctx.toast?.(t("leave_failed"));

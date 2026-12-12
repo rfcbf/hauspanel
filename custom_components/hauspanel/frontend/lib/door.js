@@ -1,6 +1,6 @@
 // Front door popup: the live picture, the last ring and last motion as pictures, when it rang lately,
 // and opening the door (two taps).
-import { h, icon, domainOf } from "./util.js";
+import { h, icon, domainOf, formatDate } from "./util.js";
 import { openSheet } from "./dialogs.js";
 import { liveVideo, snapshotUrl } from "./camera.js";
 import { doorbells, bellCamera, bellOpener } from "./doorbell.js";
@@ -83,12 +83,11 @@ export function openDoor(ctx, bell) {
       const times = (r[bell] || []).map((x) => Date.parse(x.s)).filter((v) => Number.isFinite(v) && v > Date.parse(from)).sort((a, b) => b - a);
       const uniq = times.filter((v, i) => !i || times[i - 1] - v > 120000).slice(0, 6);
       if (!uniq.length) return;
-      const lang = hass.locale?.language || "de";
       rings.replaceChildren(h("div", { class: "hp-label" }, icon("mdi:bell-ring-outline"), t("door_rang")),
         h("div", { class: "hp-door-times" }, ...uniq.map((v) => {
           const d = new Date(v);
           const today = new Date().toDateString() === d.toDateString();
-          return h("span", {}, today ? clock(hass, d) : `${d.toLocaleDateString(lang, { weekday: "short" })} ${clock(hass, d)}`);
+          return h("span", {}, today ? clock(hass, d) : `${formatDate(hass, d, { weekday: "short" })} ${clock(hass, d)}`);
         })));
     }).catch(() => {});
 }

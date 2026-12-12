@@ -104,21 +104,23 @@ function areaOf(hass, id) {
  * switch's "…_state" never becomes the machine's state and a "select/event …programm" never its program.
  */
 export const APPLIANCE_SLOTS = [
+  // Home Connect Direct (homeconnect_ws, A242, #167) names its keys with the domain in front ("sensor_operation_state");
+  // its states are Home Connect's own (run, finished, delayedstart …). Checked against its translations/en.json.
   // Samsung over LocalThings (A222, #153): machine_state (idle, active, pause), the cycle as a select, the time left in minutes.
-  ["state", ["sensor"], /_(zustand|betriebszustand|state|status|operation_state)$/, ["operation_state", "machine_state"]],
-  ["program", ["sensor", "select"], /_(programm|program|aktives_programm|active_program)$/, ["active_program", "washer_cycle_table_00", "washer_cycle_table_02", "dishwasher_cycle", "dryer_cycle_table_00", "dryer_cycle_table_03"]],
-  ["phase", ["sensor"], /_(aktuelle_phase|current_phase|programmphase|program_phase|process_phase)$/, []],
-  ["progress", ["sensor"], /_(fortschritt|progress)$/, ["program_progress", "wash_progress_percentage", "progress_percentage"]],
-  ["remaining", ["sensor"], /_(verbleibende_zeit|remaining_time|time_remaining|remaining_programm?e?_time)$/, ["wash_remaining_minutes", "completion_minutes"]],
+  ["state", ["sensor"], /_(zustand|betriebszustand|state|status|operation_state)$/, ["operation_state", "machine_state", "sensor_operation_state"]],
+  ["program", ["sensor", "select"], /_(programm|program|aktives_programm|active_program)$/, ["active_program", "sensor_active_program", "washer_cycle_table_00", "washer_cycle_table_02", "dishwasher_cycle", "dryer_cycle_table_00", "dryer_cycle_table_03"]],
+  ["phase", ["sensor"], /_(aktuelle_phase|current_phase|programmphase|program_phase|process_phase)$/, ["sensor_program_phase"]],
+  ["progress", ["sensor"], /_(fortschritt|progress)$/, ["program_progress", "wash_progress_percentage", "progress_percentage", "sensor_program_progress"]],
+  ["remaining", ["sensor"], /_(verbleibende_zeit|remaining_time|time_remaining|remaining_programm?e?_time)$/, ["wash_remaining_minutes", "completion_minutes", "sensor_remaining_program_time", "sensor_estimated_remaining_program_time"]],
   ["end", ["sensor"], /_(endzeit|finish_time|programm?e?_finish_time|fertig_um|finish_at)$/, ["finish_at", "program_finish_time", "finish_time"]],
-  ["elapsed", ["sensor"], /_(verstrichene_zeit|elapsed_time|elapsed_program_time)$/, []],
+  ["elapsed", ["sensor"], /_(verstrichene_zeit|elapsed_time|elapsed_program_time)$/, ["sensor_elapsed_program_time"]],
   ["total", ["sensor"], /_(gesamtdauer|total_duration)$/, []],
-  ["count", ["sensor"], /_(zyklusanzahl|cycle_count|count_started)$/, []],
+  ["count", ["sensor"], /_(zyklusanzahl|cycle_count|count_started)$/, ["sensor_count_started"]],
   ["power", ["sensor"], /_(aktuelle_leistung|current_power)$/, []],
   ["unload", ["button"], /_(als_entladen_markieren|mark_unloaded)$/, []],
   ["salt", null, /_(salz_fast_leer|salt_nearly_empty)$/, []],
   ["rinse", null, /_(klarspuler_fast_leer|rinse_aid_nearly_empty)$/, []],
-  ["door", ["binary_sensor", "sensor"], /_(tur|door|door_state)$/, ["door_open"]],
+  ["door", ["binary_sensor", "sensor"], /_(tur|door|door_state)$/, ["door_open", "binary_sensor_door_state", "sensor_door_state"]],
   // Delayed start, only from Home Connect NG (#41): the clock that puts the start off (dishwasher) or sets
   // when it is done (washer), the start button, the remote start switch and the program's whole length.
   // These entities are named from the appliance's English keys, the button by its translation_key too.
@@ -217,7 +219,7 @@ function applianceDevs(hass, only, hidden) {
     if (!e.device_id || !e.entity_id.startsWith("sensor.") || e.disabled_by) continue;
     // A machine whose state sensor is hidden, in Home Assistant or under Settings → Hiding, stays out (A209).
     if (e.hidden || e.hidden_by || hidden?.(e.entity_id)) continue;
-    if (!(stateRe.test(e.entity_id) || e.translation_key === "operation_state" || e.translation_key === "machine_state")) continue;
+    if (!(stateRe.test(e.entity_id) || APPLIANCE_SLOTS[0][3].includes(e.translation_key))) continue;
     if (NOT_SLOT.state.test(e.entity_id) || printers.has(e.device_id)) continue;
     const area = areaOf(hass, e.entity_id);
     if (only !== undefined && area !== only) continue;

@@ -50,7 +50,7 @@ test("the cheapest open station; closed and unavailable ones do not count", () =
   assert.ok(fuelChipText(hass, fuelPrefs({})).length > 0);
 });
 
-test("the choice of fuel and stations; E10 and all stations by default; a chip that starts off", () => {
+test("the choice of fuel and stations; E10 and all stations by default; a chip that starts on", () => {
   const hass = house(station("aral", { e5: 1.8, e10: 1.7 }), station("shell", { e5: 1.75, e10: 1.69 }));
   assert.deepEqual(fuelPrefs({}), { kind: "e10", kinds: ["e10"], stations: null });
   assert.deepEqual(fuelPrefs({ fuel: { kind: "diesel", stations: [] } }), { kind: "diesel", kinds: ["diesel"], stations: null });
@@ -59,8 +59,23 @@ test("the choice of fuel and stations; E10 and all stations by default; a chip t
   assert.deepEqual(pickedStations(hass, p).map((s) => s.dev), ["aral"]);
   assert.equal(cheapestFuel(hass, pickedStations(hass, p), p.kind).price, 1.8);
   assert.ok(HOUSE_KEYS.includes("fuel"));
-  assert.equal(CAT_DEFAULTS.fuel, false);
+  assert.equal(CAT_DEFAULTS.fuel, true);
   assert.ok(CAT_ORDER.includes("fuel"));
+});
+
+// --- A251 (#178): the fuel chip shows by itself once Tankerkönig is set up ---------------------------
+test("A251: the fuel chip starts on, a stored off stays off, and without Tankerkönig there is no chip", () => {
+  // On by default, so it shows once Tankerkönig is there without having to be found in edit mode.
+  assert.equal(CAT_DEFAULTS.fuel, true);
+  // A panel that hid it by hand keeps it hidden: the stored false beats the default.
+  const show = { ...CAT_DEFAULTS, ...{ fuel: false } };
+  assert.equal(show.fuel, false);
+  // Without the Tankerkönig integration there are no stations, so the chip stays away.
+  const none = fakeHass({ states: {}, entities: {}, devices: {} });
+  assert.equal(fuelStations(none).length, 0);
+  // With it, the stations are there and the chip shows.
+  const there = house(station("aral", { e10: 1.739 }));
+  assert.equal(fuelStations(there).length, 1);
 });
 
 test("a station's open sensor is not a door in the security list", () => {
@@ -117,4 +132,11 @@ test("A154: the chip names the station with one fuel and the fuels with several 
   const shut = house(station("aral", { e5: 1.80 }, "off"));
   assert.equal(fuelChipText(shut, fuelPrefs({ fuel: { kinds: ["e5", "diesel"] } })), "No station open");
   assert.deepEqual(Object.keys(FUEL_SHORT).sort(), ["diesel", "e10", "e5"]);
+});
+
+test("A251: tapping a chip stores only that chip, so a changed default reaches everyone else", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = (await readFile(new URL(LIB + "layouts.js"), "utf8")) + (await readFile(new URL(LIB + "settings.js"), "utf8"));
+  assert.doesNotMatch(src, /x\.cats = \{ \.\.\.CAT_DEFAULTS/);
+  assert.doesNotMatch(src, /x\.cats = \{ \.\.\.cats,/);
 });

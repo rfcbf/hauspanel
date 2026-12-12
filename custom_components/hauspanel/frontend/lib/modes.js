@@ -1,7 +1,7 @@
 // Modes: the switches and helpers someone uses as modes (guest, party, cleaning) behind one chip on Home.
 // Nothing is guessed here: the modes are picked by hand (Settings → Home → Status chips, or Customise
 // in the popup) and kept as a panel setting, in the order they were sorted into.
-import { h, icon, domainOf, entityName, toggleSwitch } from "./util.js";
+import { h, icon, domainOf, entityName, toggleSwitch, fmtState } from "./util.js";
 import { isOn } from "./model.js";
 import { entityIcon, stateText, confirmFirst } from "./domains.js";
 import { openSheet, addDialog } from "./dialogs.js";
@@ -34,7 +34,7 @@ export function modesText(hass, sum) {
   if (!sum) return "";
   // Nothing switched on: the option of each dropdown (two at most), if there are any.
   const picks = (sum.picks || []).filter((id) => !["unavailable", "unknown"].includes(hass.states[id]?.state))
-    .map((id) => hass.formatEntityState?.(hass.states[id]) || hass.states[id].state);
+    .map((id) => fmtState(hass, hass.states[id]) || hass.states[id].state);
   if (!sum.on.length && picks.length) return picks.slice(0, 2).join(" · ");
   if (!sum.on.length) return t("all_off");
   return sum.on.length === 1 ? entityName(hass, sum.on[0]) : t("n_on", { n: sum.on.length });

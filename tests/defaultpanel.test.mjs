@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIB } from "./fake.mjs";
 
-const { defaultPanelFixes, moveDefaultPanel } = await import(LIB + "defaultpanel.js");
+const { defaultPanelFixes, moveDefaultPanel, isStartPanel, panelPathOf } = await import(LIB + "defaultpanel.js");
 
 test("only places that name the old address change; the system default only for an admin", () => {
   const from = "iphonepanel";
@@ -28,4 +28,17 @@ test("the user record keeps its other fields when the default moves", async () =
   const set = calls.find((c) => c.type === "frontend/set_user_data");
   assert.deepEqual(set.value, { default_panel: "mobilepanel", time_format: "24", language: "de" });
   assert.ok(!calls.some((c) => c.type === "frontend/set_system_data"));
+});
+
+test("A227: the start page switch saves the MobilePanel's new address and knows both names", () => {
+  assert.equal(panelPathOf("iphonepanel"), "mobilepanel");
+  assert.equal(panelPathOf("hauspanel"), "hauspanel");
+  assert.equal(panelPathOf("securitypanel"), "securitypanel");
+  assert.equal(isStartPanel("mobilepanel", "iphonepanel"), true);
+  assert.equal(isStartPanel("iphonepanel", "iphonepanel"), true);
+  assert.equal(isStartPanel("hauspanel", "iphonepanel"), false);
+  assert.equal(isStartPanel("hauspanel", "hauspanel"), true);
+  assert.equal(isStartPanel("mobilepanel", "hauspanel"), false);
+  assert.equal(isStartPanel(undefined, "hauspanel"), false);
+  assert.equal(isStartPanel("securitypanel", "securitypanel"), true);
 });

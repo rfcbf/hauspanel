@@ -32,6 +32,31 @@ export const POOL_PICKS = [
   ["light", ["light", "switch"], "pool_light"],
 ];
 
+/** What fits a field when picked by hand (A230, #147): a test on the state, on top of the domains in POOL_PICKS. */
+const FITS = {
+  temp: (st) => st.attributes?.device_class === "temperature",
+  ph: (st) => st.attributes?.device_class === "ph" || /^ph$/i.test(String(st.attributes?.unit_of_measurement || "").trim()),
+  redox: (st) => /^mv$/i.test(String(st.attributes?.unit_of_measurement || "").trim()),
+};
+
+/**
+ * The entities that can be picked for a pool's field (A230): [{ id, group }] with group "device" (on the pool's
+ * own device), "pool" (pool in its id or name) or "other", in that order and by name. A home with thousands of
+ * entities shows "other" only once someone searches.
+ */
+export function poolCandidates(hass, dev, slot) {
+  const pick = POOL_PICKS.find(([k]) => k === slot);
+  if (!pick) return [];
+  const [, doms] = pick;
+  const fits = FITS[slot] || (() => true);
+  const name = (id) => String(hass.states[id]?.attributes?.friendly_name || id);
+  const rank = { device: 0, pool: 1, other: 2 };
+  return Object.keys(hass.states || {})
+    .filter((id) => doms.includes(id.split(".")[0]) && fits(hass.states[id]))
+    .map((id) => ({ id, group: hass.entities?.[id]?.device_id === dev ? "device" : /pool/i.test(`${id} ${name(id)}`) ? "pool" : "other" }))
+    .sort((a, b) => rank[a.group] - rank[b.group] || name(a.id).localeCompare(name(b.id)));
+}
+
 /** A pool's slots: picked by hand first (house setting poolPick, A217), else found on the device; a pick that is gone falls back. */
 export function poolSlots(hass, dev, pick) {
   const auto = slotsOf(hass, dev, SLOTS);

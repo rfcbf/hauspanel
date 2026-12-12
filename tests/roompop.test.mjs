@@ -1,7 +1,7 @@
 // Room popup: pure helpers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIB } from "./fake.mjs";
+import { LIB, fakeHass } from "./fake.mjs";
 
 const { climateTiles } = await import(LIB + "roompop.js");
 
@@ -93,4 +93,25 @@ test("climate overview: a room with several thermostats lists them, one opens it
   assert.equal(roomClimateTap(["climate.a", "climate.b"]), "list");
   assert.equal(roomClimateTap(["climate.a"]), "one");
   assert.equal(roomClimateTap([]), "temp");
+});
+
+test("A253: a light group added by hand shows on top of the lights; one not added and Hue's own groups as before", async () => {
+  const { addedLightGroups } = await import(LIB + "roompop.js");
+  const { dedupeGroups } = await import(LIB + "model.js");
+  const hass = fakeHass({
+    entities: { "light.decke_alle": { platform: "group" }, "light.wand_alle": { platform: "group" }, "light.hue_zone": { platform: "hue" } },
+    states: {
+      "light.decke_1": "on", "light.decke_2": "off", "light.wand": "on",
+      "light.decke_alle": { state: "on", attributes: { entity_id: ["light.decke_1", "light.decke_2"] } },
+      "light.wand_alle": { state: "on", attributes: { entity_id: ["light.wand"] } },
+      "light.hue_zone": { state: "on", attributes: { entity_id: ["light.decke_1"], is_hue_group: true } },
+    },
+  });
+  const tiles = ["light.decke_1", "light.decke_2", "light.wand", "light.decke_alle", "light.wand_alle", "light.hue_zone"];
+  const once = dedupeGroups(hass, tiles);
+  assert.ok(!once.includes("light.decke_alle"), "next to its lamps a group is no light of its own (A4)");
+  const added = new Set(["light.decke_alle", "light.hue_zone"]);
+  assert.deepEqual(addedLightGroups(hass, tiles, once, added), ["light.decke_alle"]);
+  assert.deepEqual(addedLightGroups(hass, tiles, once, new Set()), [], "not added: as before");
+  assert.equal(once.filter((id) => !id.endsWith("_alle") && id !== "light.hue_zone").length, 3, "the count stays the lamps");
 });

@@ -1,6 +1,6 @@
 // Room popup: a glowing card with the temperature ring on top, big control tiles (light, shades, music, switches),
 // the room's own devices, scenes, and closed sections with every lamp, shade, switch and player.
-import { h, icon, domainOf, slider, toggleSwitch, lightColor, entityName } from "./util.js";
+import { h, icon, domainOf, slider, toggleSwitch, lightColor, entityName, fmtState } from "./util.js";
 import { isOn, roomPresence, dedupeGroups, countedLights, trackedOf, camerasOf, presenceSkip, presenceSources, tooHot, hideMatcher } from "./model.js";
 import { roomDoors, doorsOpen } from "./doors.js";
 import { PRESENCE_LOOK } from "./layouts.js";
@@ -16,7 +16,7 @@ import { num, fmt, svgEl, since } from "./popkit.js";
 import { openGate, isGate } from "./gate.js";
 import { deviceKeyTile, deviceKeyInfo, roomItems, machineParts } from "./layouts.js";
 import { createTile, editToggle, editChip, canTapSwitch } from "./tile.js";
-import { withTimer, groupTimerText } from "./timers.js";
+import { withTimer, withSince, groupTimerText } from "./timers.js";
 import { switchLights } from "./switching.js";
 import { windowsOf, windowState, windowAjar, windowIcon } from "./windows.js";
 import { roomPowerIds, roomPowerWith, roomPowerCandidates, roomPowerText, roomEnergyIds, roomTodayKwh, powerDeviceOf, energyCandidates, energyForPower } from "./powerdevice.js";
@@ -71,6 +71,8 @@ export function openRoomPopup(ctx, areaId) {
   // stands for one device, but not while its own members are in the room. A group next to its members is
   // no light of its own then; it stays a plain tile under "Other" below.
   const once = dedupeGroups(hass, tiles);
+  // A light group added to the room by hand stands on top of the lights, to switch its lamps at once (A253).
+  const lightGroups = addedLightGroups(hass, tiles, once, added);
   // A light marked "not counted" (word clock, aquarium) is no light of the room: it keeps its own
   // tile under "More in this room" and switches there, but it stays out of the count and the all switch.
   const lights = countedLights(ctx.settings.s, once.filter((id) => domainOf(id) === "light"));
@@ -289,12 +291,27 @@ export function openRoomPopup(ctx, areaId) {
   };
 
   // ---- lights: all on/off + each lamp with switch and dimmer
-  if (lights.length) {
+  if (lights.length || lightGroups.length) {
     const allSw = toggleSwitch(false, () => switchLights(ctx, lights, !lights.some((id) => isOn(ctx.hass.states[id]))));
     const list = section("mdi:lightbulb-group-outline", t("cat_light"), allSw, (hs) => {
       const on = lights.filter((id) => isOn(hs.states[id]));
       return on.length ? `${t("ov_n_of_m", { n: on.length, m: lights.length })} · ${Math.round(on.reduce((a, id) => a + pctOf(hs.states[id]), 0) / on.length)} %` : (lights.length === 1 ? t("off") : t("rp_all_off_n", { n: lights.length }));
     }, "light");
+    // Groups added by hand first (A253): one switch for their lamps, outside the count and the all switch.
+    for (const id of lightGroups) {
+      const sw = toggleSwitch(false, () => { if (confirmFirst(ctx, id)) ctx.hass.callService("light", "toggle", { entity_id: id }); });
+      const pct = h("small");
+      const row = h("div", { class: "hp-rp-row group" }, h("span", { class: "ic" }, icon("mdi:lightbulb-group-outline")),
+        h("button", { class: "txt" }, h("b", {}, name(id)), pct), sw);
+      row.querySelector(".txt").addEventListener("click", () => ctx.openDetails(id));
+      list.append(row);
+      updaters.push((hs) => {
+        const on = isOn(hs.states[id]);
+        row.classList.toggle("on", on);
+        sw.classList.toggle("on", on);
+        pct.textContent = t("rp_group_n", { n: (hs.states[id]?.attributes?.entity_id || []).length });
+      });
+    }
     for (const id of lights) {
       const ic = icon("mdi:lightbulb");
       const icBox = h("span", { class: "ic" }, ic);
@@ -317,7 +334,7 @@ export function openRoomPopup(ctx, areaId) {
         icBox.style.background = col || "";
         icBox.style.boxShadow = col ? `0 0 14px ${col}` : "";
         ic.icon = on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline";
-        pct.textContent = withTimer(ctx, id, st?.state === "unavailable" ? t("unavailable") : on ? (st.attributes.brightness != null ? `${pctOf(st)} %` : t("on")) : t("off"));
+        pct.textContent = withSince(ctx, id, st?.state === "unavailable" ? t("unavailable") : on ? (st.attributes.brightness != null ? `${pctOf(st)} %` : t("on")) : t("off"), st, since);
         bar?.update(pctOf(st));
         if (bar) bar.hidden = !on;
       });
@@ -415,14 +432,14 @@ export function openRoomPopup(ctx, areaId) {
         const on = d === "cover" ? st?.state !== "closed" : isOn(st);
         row.classList.toggle("on", on);
         if (d !== "cover") right.classList.toggle("on", on);
-        sub.textContent = withTimer(ctx, id, hs.formatEntityState?.(st) || st?.state || "");
+        sub.textContent = withSince(ctx, id, fmtState(hs, st) || st?.state || "", st, since);
         ic.icon = entityIcon(hs, st);
       });
     }
   }
 
   // ---- everything else the room page shows (vacuum, valves, locks, sensors …) as its normal tiles
-  const known = new Set([...lights, ...shades, ...covers, ...switches, ...locks, ...players, ...powerDevs, ...(climate ? [climate] : [])]);
+  const known = new Set([...lights, ...lightGroups, ...shades, ...covers, ...switches, ...locks, ...players, ...powerDevs, ...(climate ? [climate] : [])]);
   // The room's own temperature is already the big number on top.
   const rest = tiles.filter((id) => !known.has(id) && domainOf(id) !== "climate" && id !== area.temperature);
   if (rest.length) {
@@ -460,7 +477,7 @@ export function openRoomPopup(ctx, areaId) {
         const pic = a.entity_picture_local || a.entity_picture;
         art.style.backgroundImage = active && pic ? `url("${pic}")` : "";
         title.textContent = active ? a.media_title || name(id) : name(id);
-        sub.textContent = active ? [a.media_artist, name(id)].filter(Boolean).join(" · ") : hs.formatEntityState?.(st) || "";
+        sub.textContent = active ? [a.media_artist, name(id)].filter(Boolean).join(" · ") : fmtState(hs, st) || "";
         play.firstChild.icon = st?.state === "playing" ? "mdi:pause" : st?.state === "off" ? "mdi:power" : "mdi:play";
         vol.update(Math.round((a.volume_level ?? 0) * 100));
         vol.hidden = a.volume_level == null;
@@ -565,8 +582,8 @@ export function openRoomPopup(ctx, areaId) {
       c.el.classList.toggle("on", st?.state !== "closed");
       c.el.classList.toggle("moving", moving);
       // A window that closes on a timer says so ("Open · closes in 2 h"), as its tile did before it got this one.
-      c.val.textContent = moving ? (hs.formatEntityState?.(st) || st.state)
-        : st ? (win && ctx.timers?.at(id) ? withTimer(ctx, id, hs.formatEntityState?.(st) || st.state) : `${hs.formatEntityState?.(st) || st.state} · ${since(st.last_changed)}`) : "–";
+      c.val.textContent = moving ? (fmtState(hs, st) || st.state)
+        : st ? (win && ctx.timers?.at(id) ? withTimer(ctx, id, fmtState(hs, st) || st.state) : `${fmtState(hs, st) || st.state} · ${since(st.last_changed)}`) : "–";
       c.icEl.icon = st?.state === "closed" ? shut : opened;
     });
   }
@@ -580,7 +597,7 @@ export function openRoomPopup(ctx, areaId) {
       // Its own class, not the bare `locked`: that one is for a setting an admin has locked down
       // and it greys the tile out and swallows every tap, so a shut lock could not be opened (#121).
       c.el.classList.toggle("is-locked", locked);
-      c.val.textContent = st ? `${hs.formatEntityState?.(st) || st.state} · ${since(st.last_changed)}` : "–";
+      c.val.textContent = st ? `${fmtState(hs, st) || st.state} · ${since(st.last_changed)}` : "–";
       c.icEl.icon = locked ? "mdi:lock" : st?.state === "jammed" ? "mdi:lock-alert" : "mdi:lock-open-variant";
     });
   }
@@ -592,7 +609,7 @@ export function openRoomPopup(ctx, areaId) {
       const on = st && st.state !== "off" && st.state !== "unavailable";
       c.el.classList.toggle("on", !!on);
       c.el.dataset.mode = on ? st.state : "";
-      c.val.textContent = !st || st.state === "unavailable" ? t("unavailable") : on ? `${hs.formatEntityState?.(st) || st.state}${a.temperature != null ? ` · ${fmt(hs, a.temperature, 1)}°` : ""}` : t("off");
+      c.val.textContent = !st || st.state === "unavailable" ? t("unavailable") : on ? `${fmtState(hs, st) || st.state}${a.temperature != null ? ` · ${fmt(hs, a.temperature, 1)}°` : ""}` : t("off");
       c.icEl.icon = heat ? (on ? "mdi:radiator" : "mdi:radiator-off")
         : st?.state === "cool" ? "mdi:snowflake" : st?.state === "heat" ? "mdi:fire" : st?.state === "dry" ? "mdi:water-percent" : st?.state === "fan_only" ? "mdi:fan" : "mdi:air-conditioner";
     });
@@ -765,7 +782,7 @@ function openRoomEdit(ctx, areaId, cats, onDone) {
       return { ic: i.icon, name: i.name, sub: i.sub || "" };
     }
     const st = hass.states[key];
-    return { ic: entityIcon(hass, st), name: entityName(hass, key, area.name), sub: hass.formatEntityState?.(st) || st?.state || "" };
+    return { ic: entityIcon(hass, st), name: entityName(hass, key, area.name), sub: fmtState(hass, st) || st?.state || "" };
   };
   const draw = () => {
     const added = new Set(ctx.settings.cont(C).added || []);
@@ -791,7 +808,10 @@ function openRoomEdit(ctx, areaId, cats, onDone) {
       const askC = shown && canAskBeforeSwitch(ctx, key) ? editChip(ctx, key, "confirm", area.name, again) : null;
       // Shown rows get a handle: drag them into order, like on the room page (#44).
       return h("div", { class: `hp-qrow ${shown ? "" : "off"}`, dataset: shown ? { key } : {} }, shown ? h("span", { class: "hp-handle" }, icon("mdi:drag")) : null,
-        h("span", { class: "hp-qrow-ic" }, icon(l.ic)), h("div", { class: "hp-qrow-text" }, h("b", {}, l.name), h("small", {}, l.sub)), chip, tapC, askC, eye);
+        h("span", { class: "hp-qrow-ic" }, icon(l.ic)),
+        // The chips go on a line of their own below the name, so the name keeps the width (A241, #165).
+        h("div", { class: "hp-qrow-text" }, h("b", { title: l.name }, l.name), h("small", {}, l.sub),
+          chip || tapC || askC ? h("div", { class: "hp-qrow-chips" }, chip, tapC, askC) : null), eye);
     };
     const visible = items.filter((k) => !parts.has(k) && !k.startsWith("sep:"));
     const shownBox = h("div", { class: "hp-qlist-sort editing" }, ...visible.map((k) => row(k, true)));
@@ -850,7 +870,7 @@ function openRoomEdit(ctx, areaId, cats, onDone) {
       // The row opens the picker (to add or swap a sensor); the cross takes this one away.
       const row = h("div", { class: "hp-qrow", role: "button", "aria-label": t("rp_power_change") }, h("span", { class: "hp-qrow-ic" }, icon("mdi:flash")),
         h("div", { class: "hp-qrow-text" }, h("b", {}, st.attributes.friendly_name || entityName(ctx.hass, id)),
-          h("small", {}, [ctx.hass.formatEntityState?.(st) || st.state, eId ? entityName(ctx.hass, eId) : t("rp_energy_none")].join(" \u00b7 "))),
+          h("small", {}, [fmtState(ctx.hass, st) || st.state, eId ? entityName(ctx.hass, eId) : t("rp_energy_none")].join(" \u00b7 "))),
         kwh, off, icon("mdi:chevron-right"));
       row.addEventListener("click", pick);
       return row;
@@ -873,7 +893,7 @@ function openRoomEdit(ctx, areaId, cats, onDone) {
       const st = id && ctx.hass.states[id];
       const r = h("div", { class: "hp-qrow", role: "button", "aria-pressed": String(pick === id) }, h("span", { class: "hp-qrow-ic" }, icon(id ? entityIcon(ctx.hass, st) : "mdi:auto-fix")),
         h("div", { class: "hp-qrow-text" }, h("b", {}, id ? entityName(ctx.hass, id, area.name) : t("automatic")),
-          h("small", {}, id ? ctx.hass.formatEntityState?.(st) || st?.state || "" : entityName(ctx.hass, auto, area.name))),
+          h("small", {}, id ? fmtState(ctx.hass, st) || st?.state || "" : entityName(ctx.hass, auto, area.name))),
         pick === id ? icon("mdi:check") : null);
       r.addEventListener("click", () => { changed = true; setRoomClimate(ctx, areaId, id); setTimeout(drawClimate, 50); });
       return r;
@@ -901,6 +921,16 @@ function setRoomClimate(ctx, areaId, id) {
     else delete all[areaId];
     x.roomClimate = all;
   });
+}
+
+/**
+ * Light group helpers added to a room by hand that the popup would otherwise leave out because their own lamps
+ * are in the room too (A253, #180). Not Hue's own groups, which have their own switch (A137).
+ */
+export function addedLightGroups(hass, tiles, once, added) {
+  const kept = new Set(once);
+  return tiles.filter((id) => id.startsWith("light.") && added.has(id) && !kept.has(id) && Array.isArray(hass.states[id]?.attributes?.entity_id)
+    && hass.states[id].attributes.is_hue_group !== true);
 }
 
 /** Add (or with remove take out) one of a room's power sensors in the house setting roomPower. */
@@ -939,7 +969,7 @@ function roomEnergyDialog(ctx, powerId, done) {
     const r = h("div", { class: "hp-qrow", role: "button", "aria-pressed": String(chosen === id) },
       h("span", { class: "hp-qrow-ic" }, icon(id ? "mdi:counter" : "mdi:auto-fix")),
       h("div", { class: "hp-qrow-text" }, h("b", {}, id ? entityName(hass, id) : t("automatic")),
-        h("small", {}, id ? hass.formatEntityState?.(st) || st?.state || id : auto ? entityName(hass, auto) : t("rp_energy_none"))),
+        h("small", {}, id ? fmtState(hass, st) || st?.state || id : auto ? entityName(hass, auto) : t("rp_energy_none"))),
       chosen === id ? icon("mdi:check") : null);
     r.addEventListener("click", () => { setRoomEnergy(ctx, powerId, id); sheet.close(); done?.(); });
     return r;
@@ -974,7 +1004,7 @@ function roomPowerDialog(ctx, areaId, done) {
       const st = hass.states[x.id];
       const there = cur.includes(x.id);
       const row = h("button", { class: `hp-add-row ${there ? "there" : ""}` }, h("div", { class: "hp-tile-icon" }, icon("mdi:flash")),
-        h("div", { class: "hp-add-text" }, h("div", {}, full(x.id)), h("small", {}, hass.formatEntityState?.(st) || st?.state || x.id)),
+        h("div", { class: "hp-add-text" }, h("div", {}, full(x.id)), h("small", {}, fmtState(hass, st) || st?.state || x.id)),
         icon(there ? "mdi:check" : "mdi:plus"));
       row.addEventListener("click", () => {
         setRoomPower(ctx, areaId, x.id, there);

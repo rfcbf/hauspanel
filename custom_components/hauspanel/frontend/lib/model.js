@@ -1,5 +1,5 @@
 // Builds the home model by following Areas → Devices → Entities in the registries.
-import { domainOf, memo } from "./util.js";
+import { domainOf, memo, sensorCelsius, climateCelsius } from "./util.js";
 import { windowsOf } from "./windows.js";
 
 /** Domains that get a tile, in their default order inside a room. */
@@ -201,8 +201,8 @@ function roomTemperature(hass, area, ids, meters) {
   const full = (id) => `${hass.states[id]?.attributes.friendly_name || ""} ${id}`;
   const label = (id) => (own ? full(id).replace(own, " ") : full(id));
   const plausible = (id) => {
-    const v = Number(hass.states[id]?.state);
-    return !Number.isFinite(v) || (v > -35 && v < 50);
+    const v = sensorCelsius(hass, id);
+    return v == null || (v > -35 && v < 50);
   };
   const ok = ids.filter((id) => !NOT_AIR.test(label(id)) && plausible(id)
     // Outside only an outdoor sensor counts; inside an outdoor sensor (heat pump's) does not.
@@ -252,7 +252,7 @@ const thermostatTemp = (hass, id) => {
 /** A reading that can stand for a room: a sauna or a hot water tank (50° and more) can't. */
 export const plausibleTemp = (v) => v != null && v > -20 && v < 50;
 /** Whether a thermostat reads something no room ever is (a sauna). One without a reading is not. */
-export const tooHot = (hass, id) => { const v = thermostatTemp(hass, id); return v != null && !plausibleTemp(v); };
+export const tooHot = (hass, id) => { const v = thermostatTemp(hass, id); return v != null && !plausibleTemp(climateCelsius(hass, v)); };
 
 /**
  * The thermostat that stands for a room without a temperature sensor (#56): the one picked in the room
@@ -260,12 +260,12 @@ export const tooHot = (hass, id) => { const v = thermostatTemp(hass, id); return
  */
 export function roomClimate(hass, climates, pick) {
   if (pick && climates.includes(pick)) return pick;
-  return climates.find((id) => plausibleTemp(thermostatTemp(hass, id))) || null;
+  return climates.find((id) => plausibleTemp(climateCelsius(hass, thermostatTemp(hass, id)))) || null;
 }
 /** The room's temperature from that thermostat, only when it fits a room. */
 export function roomClimateTemp(hass, climates, pick) {
   const v = thermostatTemp(hass, roomClimate(hass, climates, pick));
-  return plausibleTemp(v) ? v : null;
+  return plausibleTemp(climateCelsius(hass, v)) ? v : null;
 }
 
 /**

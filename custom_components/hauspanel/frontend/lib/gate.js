@@ -1,7 +1,7 @@
 // Gate and garage door popup: a door that rolls up and down with the real state, "open for 12 min",
 // the camera of that place, the light, and open/close with two taps.
 import { ruleOff } from "./rules.js";
-import { h, icon, supports } from "./util.js";
+import { h, icon, supports, fmtState } from "./util.js";
 import { openSheet } from "./dialogs.js";
 import { liveVideo } from "./camera.js";
 import { t } from "./i18n.js";
@@ -77,7 +77,7 @@ export function openGate(ctx, id) {
     const moving = st.state === "opening" || st.state === "closing";
     frame.style.setProperty("--open", String(pos / 100));
     frame.dataset.state = st.state;
-    status.textContent = hs.formatEntityState?.(st) || st.state;
+    status.textContent = fmtState(hs, st) || st.state;
     status.dataset.phase = st.state === "open" ? "pause" : moving ? "run" : st.state === "closed" ? "done" : "";
     sinceEl.textContent = st.state === "open" ? t("gate_open_since", { when: since(st.last_changed) }) : st.state === "closed" ? t("gate_closed_since", { when: since(st.last_changed) }) : "";
     // Only while the door is up in the head: elsewhere the card below says it, and twice is once too often.

@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.39.0
+
+- **Christmas popup**: lights whose room only comes from their device are sorted into Inside or Outside like the others instead of landing under Other.
+- **Start page switch** (*Settings → System*): on the MobilePanel it saves the new /mobilepanel address, so the empty entry in Home Assistant's sidebar no longer comes back.
+- **Robot vacuum popup**: area and time of the last clean show up in any Home Assistant language, read through the integration's own keys instead of English entity names (Roborock, Ecovacs), and the time follows the sensor's unit.
+- **Fahrenheit**: room temperatures, the climate card and chip, the climate overview and the thermostat show again in homes set to °F. A check meant to drop odd readings only knew Celsius.
+- **Pool card** (*Settings → Rooms & devices → Pool*): picking a sensor by hand opens a search with the pool's own entities on top and only sensors that fit, instead of a list of every entity.
+- **Car popup**: NissanConnect cars get horn and flash lights buttons and today's and this month's distance, and any car can get a fuel sensor and a picture of its own by hand (*Settings → Rooms & devices → Cars*).
+- **Long room names** (*Settings → Rooms → Long room names → Two lines*): a single word too long for the line now breaks onto the second line instead of being cut after its first letters.
+- **Toyota cars** (Toyota EU community integration): the car popup finds them in any language, with charge level, fuel, range, mileage, charging, doors and the distance driven today and this month.
+- **Panel layout**: on the Rooms tab the sidebar leaves out its room list, since the rooms are on the page already.
+- **Settings**: long lists fold back in with a tap on their header.
+- **Rooms tab**: in edit mode it stays the overview, and the rooms can be dragged into order right there; a tap opens a room's page to arrange it.
+- **Room popup**: no longer stops updating when a device in the room has vanished from Home Assistant.
+- **On now**: shows the room first and the device's name below, so lights that are all just called Light can be told apart; a name that already contains the room stays as it is.
+- **Time zone**: the clock and all times follow the time zone setting in your Home Assistant profile, so *Use server time zone* shows the home's time on a screen set to another zone.
+- **Clock in the header** (*Settings → Home → Header*): can be switched off, for small screens. The tab bar at the bottom goes away when Home is the only tab left.
+- **Security page** (*Settings → Security*): the summary at the top can show always, only while something is open, or never, so the cameras get the room.
+- **Room popup → Customise**: device names are no longer cut short; the buttons for each device sit on a line of their own below the name.
+- **Home Connect Direct** (homeconnect_ws): washing machines, dryers and dishwashers from this local integration show up with state, program, time left and progress.
+- **Waste chip**: a pickup from a sensor and the calendar that is the same kind of bin shows once, and with three or more pickups on a day the chip shows the day and how many, the list stays in the popup.
+- **Actions when leaving** (*Leaving home → More devices*): pick scripts, scenes and robot vacuums too. Each gets its own tick in the window and runs only with *Do it all*, like starting the vacuum when everyone is out.
+- **Light groups in the room popup**: a group helper you added to a room shows at the top of its lights, to switch them all at once, next to the single lamps; the counts stay the same.
+- **Roborock** (*robot vacuum popup*): mop intensity and, where the robot has them, mop mode and cleaning mode can be picked as chips.
+- **Room rows** (*Settings → This screen → Tile size*): set how many rows of room cards fill the screen on the Rooms tab, so a floor with its pictures can fill one screen.
+- **Camera clips without Frigate** (*Settings → Security → Cameras*): the last movements can come from a camera's own recordings in Home Assistant's media browser, like Tapo or Reolink clips on the SD card, with their thumbnail, played on a tap.
+- **Panel layout**: the sidebar runs the full height of the screen, with the header, the page and the tab bar beside it, and the page's title sits in the header.
+- **Header** (*Settings → Home → Header*): the calendar and the reminders buttons can be switched off one by one.
+- **Since when** (*room popup, light overview*): the lists of lamps and switches show how long each has been on or off, like windows and locks already did.
+- **Media chip** (*Home*): shows what is playing and where; a tap lists every player by room, with a choice between only the ones playing and all.
+- **First day of the week**: the calendar shows the week the way Home Assistant's setting means it, also when it is left at the language's default, so weeks start on Sunday in the US.
+- **Fuel chip**: shows by itself once Tankerkönig is set up, instead of having to be found in edit mode.
+- **Škoda cars** (skoda): the car popup finds them in any language, with charge level, combined and electric range, plug, charging, doors and locks, mileage and place. The "worth a look" list in the settings knows the integration too.
+
 ## 1.38.0
 
 - **Who is there, or what**: the badge on a room card always showed a person. A camera that tells a person from a car from an animal now says which - a car in the driveway shows a car, in a quieter colour, and the room popup says so too. Only a camera can tell; an ordinary presence sensor still means a person.

@@ -1,7 +1,7 @@
 // Baby monitor: the baby camera live without a time limit, a dimmed night view, room temperature and humidity,
 // and a strip of the last three hours showing when there was movement.
 import { ruleOff } from "./rules.js";
-import { h, icon, domainOf } from "./util.js";
+import { h, icon, domainOf, sensorCelsius } from "./util.js";
 import { openSheet } from "./dialogs.js";
 import { liveVideo, openCameraFull } from "./camera.js";
 import { t } from "./i18n.js";
@@ -145,7 +145,7 @@ export function openBaby(ctx, cam) {
   paintSound();
 
   const avg = (hs, ids) => {
-    const v = ids.map((id) => num(hs, id)).filter((x) => x != null && x > -20 && x < 60);
+    const v = ids.filter((id) => { const c = sensorCelsius(hs, id); return c != null && c > -20 && c < 60; }).map((id) => num(hs, id));
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
   };
   const update = (hs) => {

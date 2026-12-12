@@ -1,6 +1,6 @@
 // Meter readings on the energy page: what the grid, gas and water meters count right now.
 // The meters are the ones picked in Home Assistant's own energy settings; nothing here is changed.
-import { h, formatTime } from "./util.js";
+import { h, formatTime, fmtState } from "./util.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
 
@@ -42,7 +42,7 @@ export function meterReadings(hass, prefs) {
 export function readingText(hass, r) {
   const st = hass?.states?.[r.id];
   if (!st) return "–";
-  return hass.formatEntityState?.(st) || [st.state, r.unit].filter(Boolean).join(" ");
+  return fmtState(hass, st) || [st.state, r.unit].filter(Boolean).join(" ");
 }
 
 /** What a line is called: the kind of meter, plus its own name when there are several of that kind. */

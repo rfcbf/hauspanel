@@ -102,3 +102,25 @@ test("A169: the old address leads to the same place under the new one (#113)", (
   assert.equal(go(null), null);
   assert.equal(go(undefined), null);
 });
+
+test("A252: a state that is gone formats to nothing instead of stopping the update", async () => {
+  const { fmtState } = await import(LIB + "util.js");
+  const hass = { formatEntityState: (st) => `${st.entity_id}:${st.state}` };
+  assert.equal(fmtState(hass, { entity_id: "light.a", state: "on" }), "light.a:on");
+  assert.equal(fmtState(hass, undefined), undefined, "no state, no call");
+  assert.equal(fmtState({ formatEntityState: () => { throw new TypeError("reading entity_id of undefined"); } }, { state: "on" }), undefined);
+  assert.equal(fmtState({}, { state: "on" }), undefined, "an old HA without the function: the caller falls back");
+});
+
+test("A249: times follow the profile's time zone: server shows the home's zone, local the screen's", async () => {
+  const { formatTime, formatDate, tzOf } = await import(LIB + "util.js");
+  const d = new Date(Date.UTC(2026, 11, 11, 23, 30));
+  const server = { locale: { language: "en-GB", time_format: "24", time_zone: "server" }, config: { time_zone: "Asia/Tokyo" } };
+  const local = { locale: { language: "en-GB", time_format: "24", time_zone: "local" }, config: { time_zone: "Asia/Tokyo" } };
+  assert.deepEqual(tzOf(server), { timeZone: "Asia/Tokyo" });
+  assert.deepEqual(tzOf(local), {});
+  assert.deepEqual(tzOf({ locale: { time_zone: "server" }, config: {} }), {}, "no zone known: as before");
+  assert.equal(formatTime(server, d), "08:30");
+  assert.equal(formatDate(server, d, { weekday: "short" }), "Sat");
+  assert.equal(formatTime(local, d), d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
+});

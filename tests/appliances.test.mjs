@@ -664,3 +664,36 @@ test("A222: a Samsung washer from LocalThings: state, program, time left, finish
   assert.equal(readAppliance(hass, a).phase, "off");
   assert.deepEqual(runningAppliances(hass).map((x) => x.dev), []);
 });
+
+// --- A242 (#167): Home Connect Direct (homeconnect_ws), keys with the domain in front ------------
+test("A242: a washer from Home Connect Direct runs, is done and is off by its prefixed keys; Home Connect unchanged", async () => {
+  const { readAppliance } = await import(LIB + "appliance.js");
+  const e = (key) => ({ device_id: "hw", platform: "homeconnect_ws", translation_key: key });
+  const hass = fakeHass({
+    areas: { bath: { area_id: "bath", name: "Bath" } },
+    devices: { hw: { id: "hw", area_id: "bath", name: "Waschmaschine" } },
+    entities: {
+      "sensor.wm_betrieb": e("sensor_operation_state"), "sensor.wm_programm_aktiv": e("sensor_active_program"),
+      "sensor.wm_rest": e("sensor_remaining_program_time"), "sensor.wm_fortschr": e("sensor_program_progress"),
+      "binary_sensor.wm_klappe": e("binary_sensor_door_state"), "sensor.wm_zaehler": e("sensor_count_started"),
+    },
+    states: {
+      "sensor.wm_betrieb": "run", "sensor.wm_programm_aktiv": "Baumwolle", "sensor.wm_rest": { state: "2520", attributes: { unit_of_measurement: "s" } },
+      "sensor.wm_fortschr": "35", "binary_sensor.wm_klappe": "off", "sensor.wm_zaehler": "812",
+    },
+  });
+  const [a] = appliancesIn(hass, "bath");
+  assert.ok(a, "the machine is found by its key alone");
+  assert.equal(a.state, "sensor.wm_betrieb");
+  assert.equal(a.program, "sensor.wm_programm_aktiv");
+  assert.equal(a.remaining, "sensor.wm_rest");
+  assert.equal(a.progress, "sensor.wm_fortschr");
+  assert.equal(a.door, "binary_sensor.wm_klappe");
+  const r = readAppliance(hass, a);
+  assert.equal(r.phase, "run");
+  assert.equal(r.left, 42);
+  hass.states["sensor.wm_betrieb"].state = "finished";
+  assert.equal(readAppliance(hass, a).phase, "done");
+  hass.states["sensor.wm_betrieb"].state = "inactive";
+  assert.equal(readAppliance(hass, a).phase, "off");
+});

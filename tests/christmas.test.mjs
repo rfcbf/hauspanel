@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIB, fakeHass } from "./fake.mjs";
 
-const { xmasDevices, xmasSection, xmasPrefs, xmasEnabled, xmasIntroDue, firstAdvent, xmasSeason, seasonStart, seasonEnd, nextAdvent, xmasChipShown, isXmasEntity, watts, xmasOnNowFilter } = await import(LIB + "christmas.js");
+const { xmasDevices, xmasSection, xmasArea, xmasPrefs, xmasEnabled, xmasIntroDue, firstAdvent, xmasSeason, seasonStart, seasonEnd, nextAdvent, xmasChipShown, isXmasEntity, watts, xmasOnNowFilter } = await import(LIB + "christmas.js");
 
 const hass = fakeHass({
   states: {
@@ -54,6 +54,28 @@ test("section: outdoor room, indoor room, winter garden, name, nothing, by hand"
   assert.equal(xmasSection(h2, model, p, "light.aussen_sterne"), "out");
   assert.equal(xmasSection(h2, model, p, "light.stern_flur"), "other");
   assert.equal(xmasSection(h2, model, xmasPrefs({ xmas: { area: { "light.christmas_tree": "other" } } }), "light.christmas_tree"), "other");
+});
+
+test("A226: a light whose room only comes from its device is sorted like the others", () => {
+  const model = {
+    areaById: new Map([["garten", { id: "garten", name: "Garten" }], ["wohn", { id: "wohn", name: "Wohnzimmer" }]]),
+    areaOf: {},
+  };
+  const h2 = {
+    states: { "light.baum": { state: "on", attributes: {} }, "switch.zaun": { state: "on", attributes: {} }, "light.stern": { state: "on", attributes: {} },
+      "light.eigen": { state: "on", attributes: {} } },
+    entities: { "light.baum": { device_id: "d1" }, "switch.zaun": { device_id: "d2" }, "light.stern": { device_id: "d3" },
+      "light.eigen": { device_id: "d1", area_id: "garten" } },
+    devices: { d1: { area_id: "wohn" }, d2: { area_id: "garten" }, d3: {} },
+  };
+  const p = xmasPrefs({});
+  assert.equal(xmasSection(h2, model, p, "light.baum"), "in");
+  assert.equal(xmasSection(h2, model, p, "switch.zaun"), "out");
+  assert.equal(xmasSection(h2, model, p, "light.stern"), "other");
+  // The entity's own area wins over its device's, the model wins over both.
+  assert.equal(xmasArea(h2, model, "light.eigen").name, "Garten");
+  assert.equal(xmasArea(h2, { ...model, areaOf: { "light.eigen": "wohn" } }, "light.eigen").name, "Wohnzimmer");
+  assert.equal(xmasArea(h2, model, "light.stern"), null);
 });
 
 test("first Advent and Christmas time", () => {

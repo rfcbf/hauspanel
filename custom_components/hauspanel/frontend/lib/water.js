@@ -1,6 +1,6 @@
 // Water from Home Assistant's energy settings: litres and cost on the energy page, and a small popup
 // with today, this week and this month, and what flows right now when there is a flow sensor.
-import { h, formatNumber, startOfDay, addDays } from "./util.js";
+import { h, formatNumber, startOfDay, addDays, firstWeekday } from "./util.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
 import { stat } from "./popkit.js";
@@ -66,10 +66,10 @@ export function flowLpm(st) {
   return v;
 }
 
-/** Start of today, of this week (Monday) and of this month on this screen's clock, as the energy page counts. */
-export function periodStart(period, now = new Date()) {
+/** Start of today, of this week (on `firstDay`, Home Assistant's setting, #174) and of this month on this screen's clock, as the energy page counts. */
+export function periodStart(period, now = new Date(), firstDay = 1) {
   const d = startOfDay(now);
-  if (period === "week") return addDays(d, -((d.getDay() + 6) % 7));
+  if (period === "week") return addDays(d, -((d.getDay() - firstDay + 7) % 7));
   if (period === "month") return new Date(d.getFullYear(), d.getMonth(), 1);
   return d;
 }
@@ -77,7 +77,7 @@ export function periodStart(period, now = new Date()) {
 /** How much the meter counted since the start of the period, in its own unit. */
 async function change(hass, id, period) {
   try {
-    const r = await hass.callWS({ type: "recorder/statistics_during_period", start_time: periodStart(period).toISOString(), statistic_ids: [id],
+    const r = await hass.callWS({ type: "recorder/statistics_during_period", start_time: periodStart(period, new Date(), firstWeekday(hass)).toISOString(), statistic_ids: [id],
       period: period === "day" ? "hour" : "day", types: ["change"] });
     const rows = r?.[id] || [];
     return rows.length ? rows.reduce((a, x) => a + Math.max(0, x.change || 0), 0) : null;

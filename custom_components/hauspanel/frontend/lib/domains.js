@@ -1,6 +1,6 @@
 // What each kind of device looks like, what one tap does and which controls it gets.
 import { ruleOff, moreInfoOff, isAdminUser } from "./rules.js";
-import { h, icon, domainOf, supports, slider, clamp, kelvinCss, isUnavailable, fireHass, formatNumber, devEntities, devIndex } from "./util.js";
+import { h, icon, domainOf, supports, slider, clamp, kelvinCss, isUnavailable, fireHass, formatNumber, devEntities, devIndex, climateCelsius, fmtState } from "./util.js";
 import { isOn } from "./model.js";
 import { t } from "./i18n.js";
 import { positionChips } from "./shades.js";
@@ -146,7 +146,8 @@ export function stateText(hass, st) {
   if (d === "climate") {
     // Some devices report a placeholder (a heat pump says -39°): impossible room temperatures are left out.
     const c = a.current_temperature;
-    const cur = c != null && c > -25 && c < 60 ? `${formatNumber(hass, c)}°` : "";
+    const cc = climateCelsius(hass, c);
+    const cur = cc != null && cc > -25 && cc < 60 ? `${formatNumber(hass, c)}°` : "";
     if (st.state === "off") return cur ? `${t("off")} · ${cur}` : t("off");
     const target = a.temperature != null ? (cur ? `→ ${formatNumber(hass, a.temperature)}°` : t("target_temp", { v: formatNumber(hass, a.temperature) })) : "";
     return [cur, target].filter(Boolean).join(" ") || hass.formatEntityState(st);
@@ -658,7 +659,7 @@ function climateRing(ctx, entityId, mode, updaters) {
   for (const m of a.hvac_modes || []) {
     const b = h("button", { class: "hp-chip", dataset: { mode: m }, title: ctx.hass.formatEntityAttributeValue?.(st0, "hvac_mode", m) || m },
       icon(MODE_ICONS[m] || "mdi:thermostat"),
-      mode === "sheet" ? (ctx.hass.formatEntityState?.({ ...st0, state: m }) || m) : null);
+      mode === "sheet" ? (fmtState(ctx.hass, { ...st0, state: m }) || m) : null);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       ctx.hass.callService("climate", "set_hvac_mode", { entity_id: entityId, hvac_mode: m });

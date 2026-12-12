@@ -922,3 +922,38 @@ test("A224: the climate card and chip count alike: two rooms heat, none heats, t
   assert.equal(shortRooms(["Living", "Bed", "Kitchen", "Bath"]), "Living, Bed +2");
   assert.equal(shortRooms(["Living"]), "Living");
 });
+
+test("A229: a home in °F: room sensors, thermostats and the climate card's range pass the checks, a sauna still does not", async () => {
+  const { climateSummary, roomTempNum } = await import(LIB + "layouts.js");
+  const { toCelsius, climateCelsius, sensorCelsius } = await import(LIB + "util.js");
+  const tF = (v) => ({ state: String(v), attributes: { device_class: "temperature", unit_of_measurement: "°F" } });
+  const clim = (cur, action = "idle") => ({ state: "heat", attributes: { hvac_action: action, current_temperature: cur } });
+  const hass = fakeHass({
+    unit: "°F",
+    areas: { living: { area_id: "living", name: "Living" }, bed: { area_id: "bed", name: "Bed" }, sauna: { area_id: "sauna", name: "Sauna" } },
+    entities: { "sensor.living_temperature": { area_id: "living" }, "climate.bed": { area_id: "bed" }, "climate.sauna": { area_id: "sauna" } },
+    states: { "sensor.living_temperature": tF(62), "climate.bed": clim(70, "heating"), "climate.sauna": clim(185) },
+  });
+  const model = buildModel(hass, {});
+  const area = (id) => model.areas.find((a) => a.id === id);
+  assert.equal(area("living").temperature, "sensor.living_temperature", "68 °F is a room, not a sauna");
+  assert.equal(roomTempNum(hass, area("living")), 62);
+  assert.equal(roomTempNum(hass, area("bed")), 70, "a thermostat at 70 °F stands for its room");
+  assert.equal(roomTempNum(hass, area("sauna")), null, "185 °F is a sauna");
+  const c = climateSummary({ model, settings: { s: {} } }, hass, ["climate.bed", "climate.sauna"]);
+  assert.equal(c.range, "62–70°");
+  // The same in °C is unchanged.
+  assert.equal(toCelsius(21, "°C"), 21);
+  assert.equal(Math.round(toCelsius(68, "°F")), 20);
+  assert.equal(climateCelsius(fakeHass(), 21), 21);
+  assert.equal(sensorCelsius(hass, "sensor.living_temperature").toFixed(1), "16.7");
+  assert.equal(toCelsius("unknown", "°F"), null);
+});
+
+test("A248: On now shows the room first and the name below; a name that holds the room stays alone", async () => {
+  const { onLabel } = await import(LIB + "layouts.js");
+  assert.deepEqual(onLabel("Licht", "Küche"), { top: "Küche", sub: "Licht" });
+  assert.deepEqual(onLabel("Küche Decke", "Küche"), { top: "Küche Decke", sub: "" });
+  assert.deepEqual(onLabel("kitchen ceiling", "Kitchen"), { top: "kitchen ceiling", sub: "" });
+  assert.deepEqual(onLabel("Lamp", null), { top: "Lamp", sub: "" });
+});

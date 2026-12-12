@@ -1,7 +1,7 @@
 // Music search in the player popup: what Music Assistant finds, grouped by kind.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIB } from "./fake.mjs";
+import { LIB, fakeHass } from "./fake.mjs";
 
 const { groupResults } = await import(LIB + "media.js");
 
@@ -61,4 +61,23 @@ test("the headings are text keys that exist in every language", async () => {
   const groups = groupResults({ tracks: [item("track", 1)], artists: [item("artist", 1)], albums: [item("album", 1)], playlists: [item("playlist", 1)] });
   assert.deepEqual(groups.map((g) => g.label), ["songs", "artists", "albums", "playlists"]);
   for (const g of groups) assert.ok(i18n.BUILTIN.en[g.label], `${g.label} is a text`);
+});
+
+test("A255: the Media chip: nothing playing, one playing, two rooms; a joined speaker counts once behind its leader", async () => {
+  const { playerLeads, mediaChipText } = await import(LIB + "media.js");
+  const hass = fakeHass({ states: {
+    "media_player.kitchen": { state: "playing", attributes: { media_title: "Blue Train", group_members: ["media_player.kitchen", "media_player.bath"] } },
+    "media_player.bath": { state: "playing", attributes: { media_title: "Blue Train", group_members: ["media_player.kitchen", "media_player.bath"] } },
+    "media_player.tv": { state: "off", attributes: {} },
+    "media_player.office": { state: "idle", attributes: {} },
+  } });
+  const ids = ["media_player.kitchen", "media_player.bath", "media_player.tv", "media_player.office", "media_player.gone"];
+  assert.deepEqual(playerLeads(hass, ids), ["media_player.kitchen", "media_player.tv", "media_player.office"]);
+  const room = (id) => ({ "media_player.kitchen": "Kitchen", "media_player.office": "Office" })[id] || null;
+  assert.deepEqual(mediaChipText(hass, ids, room), { on: 1, text: "Blue Train" });
+  hass.states["media_player.office"].state = "playing";
+  assert.equal(mediaChipText(hass, ids, room).on, 2);
+  assert.match(mediaChipText(hass, ids, room).text, /2/);
+  for (const id of Object.keys(hass.states)) hass.states[id].state = "off";
+  assert.deepEqual(mediaChipText(hass, ids, room), { on: 0, text: "Off" });
 });

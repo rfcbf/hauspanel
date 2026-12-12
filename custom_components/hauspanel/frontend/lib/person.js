@@ -2,7 +2,7 @@
 // Companion app reports (battery, Wi-Fi, steps, ringer, activity). Opened by a tap on a person in
 // the header. Optional: a faint map behind the big tile, from OpenStreetMap's raster tiles.
 import { ruleOff } from "./rules.js";
-import { h, icon } from "./util.js";
+import { h, icon, fmtState, formatDate } from "./util.js";
 import { openMoreInfo } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
@@ -230,7 +230,7 @@ function sinceText(hass, when) {
   const d = new Date(when);
   if (!Number.isFinite(d.getTime())) return "";
   const today = new Date().toDateString() === d.toDateString();
-  return today ? clock(hass, d) : `${d.toLocaleDateString(hass.locale?.language || "en", { weekday: "short" })} ${clock(hass, d)}`;
+  return today ? clock(hass, d) : `${formatDate(hass, d, { weekday: "short" })} ${clock(hass, d)}`;
 }
 
 /** Opens the popup for a person. `color` is the avatar colour the header uses when there is no picture. */
@@ -371,7 +371,7 @@ export function openPerson(ctx, personId, color = "#f3b37a") {
     badge.replaceChildren(...(info.activity ? [icon(ACTIVITY_ICON[info.activity])] : []));
     badge.title = info.activity ? t(`pe_a_${info.activity}`) : "";
     pill.textContent = status;
-    zone.textContent = info.zone || info.street || (hs.formatEntityState?.(hs.states[personId]) ?? status);
+    zone.textContent = info.zone || info.street || (fmtState(hs, hs.states[personId]) ?? status);
     addr.textContent = info.address && info.address !== zone.textContent ? info.address : "";
     addr.hidden = !addr.textContent;
     const dp = distanceParts(info.distance);

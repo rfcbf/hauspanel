@@ -1,6 +1,6 @@
 // Full player: artwork, progress, shuffle, repeat, volume, speaker choice and favourites.
 import { ruleOff } from "./rules.js";
-import { h, icon, supports, slider, entityName } from "./util.js";
+import { h, icon, supports, slider, entityName, fmtState } from "./util.js";
 import { MEDIA, roundBtn } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { remoteFor, remoteView } from "./remote.js";
@@ -75,7 +75,7 @@ export function playerView(ctx, entityId, { compact = false } = {}) {
       art.classList.toggle("has-art", !!pic);
       el.style.setProperty("--hp-art", pic ? `url("${pic}")` : "none");
       title.textContent = a.media_title || (st.state === "off" ? t("off") : entityName(hass, entityId));
-      artist.textContent = [a.media_artist, a.media_album_name].filter(Boolean).join(" · ") || a.app_name || hass.formatEntityState?.(st) || st.state;
+      artist.textContent = [a.media_artist, a.media_album_name].filter(Boolean).join(" · ") || a.app_name || fmtState(hass, st) || st.state;
       play.querySelector("ha-icon").icon = st.state === "playing" ? "mdi:pause" : "mdi:play";
       shuffle.hidden = !supports(st, MEDIA.SHUFFLE);
       shuffle.classList.toggle("active", !!a.shuffle);
@@ -245,7 +245,7 @@ function roomsBlock(ctx, entityId) {
       const inGroup = (hs.states[lead].attributes.group_members || []).includes(id);
       el.classList.toggle("joined", inGroup);
       join.textContent = inGroup ? t("pl_leave") : t("pl_join");
-      sub.textContent = s.state === "playing" ? [s.attributes.media_title, s.attributes.media_artist].filter(Boolean).join(" · ") || t("pl_playing") : hs.formatEntityState?.(s) || s.state;
+      sub.textContent = s.state === "playing" ? [s.attributes.media_title, s.attributes.media_artist].filter(Boolean).join(" · ") || t("pl_playing") : fmtState(hs, s) || s.state;
       vol.update(Math.round((s.attributes.volume_level ?? 0) * 100));
     };
     return el;
@@ -413,4 +413,31 @@ function playlistPicker(ctx, entityId) {
   return h("div", { class: "hp-pl-block" },
     h("div", { class: "hp-pl-head" }, h("div", { class: "hp-label" }, icon("mdi:playlist-music"), t("playlists")), search),
     box);
+}
+
+/**
+ * The players for the Media chip and its overview (A255, #183): every player once. A speaker that has joined a
+ * group (Sonos, Music Assistant: group_members, the leader first) stands behind its leader when that one is listed.
+ */
+export function playerLeads(hass, ids) {
+  const set = new Set(ids);
+  const behind = new Set();
+  for (const id of ids) {
+    const members = hass.states[id]?.attributes?.group_members;
+    if (!Array.isArray(members) || members[0] !== id) continue;
+    for (const m of members.slice(1)) if (set.has(m) && m !== id) behind.add(m);
+  }
+  return ids.filter((id) => !behind.has(id) && hass.states[id]);
+}
+
+/** What the Media chip says: the title when one player plays, "in 2 rooms" for more, else "Off". */
+export function mediaChipText(hass, ids, roomOf = () => null) {
+  const playing = playerLeads(hass, ids).filter((id) => hass.states[id].state === "playing");
+  if (!playing.length) return { on: 0, text: t("off") };
+  if (playing.length === 1) {
+    const a = hass.states[playing[0]].attributes || {};
+    return { on: 1, text: a.media_title || a.app_name || roomOf(playing[0]) || t("pl_playing") };
+  }
+  const rooms = new Set(playing.map((id) => roomOf(id) || id));
+  return { on: playing.length, text: t("media_in_n_rooms", { n: rooms.size }) };
 }

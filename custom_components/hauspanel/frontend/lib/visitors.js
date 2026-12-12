@@ -1,9 +1,10 @@
 // "Who was there": the last people, cars and animals the outdoor cameras (Frigate) saw, as pictures with
 // name or number plate when Frigate knows them, filterable, a tap shows the big picture.
-import { h, icon, toggleSwitch } from "./util.js";
+import { h, icon, toggleSwitch, formatDate } from "./util.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
 import { clock } from "./popkit.js";
+import { clipSources, cameraClips, clipUrl } from "./clips.js";
 
 const INDOOR = /baby|nursery|kind|technik|wand|tablet|wohn|schlaf|buero|büro|office|flur|hallway|kueche|küche|kitchen/i;
 const OUTSIDE = /outdoor|outside|garten|garden|einfahrt|driveway|drive|terrasse|terrace|patio|hof|yard|au(ß|ss)en|pool|carport|strasse|straße|street|eingang|entrance|front/i;
@@ -67,10 +68,9 @@ export function openVisitors(ctx) {
   const sheet = openSheet(ctx, { title: t("vis_title"), subtitle: t("vis_sub"), cls: "appliance visitors" });
   sheet.body.append(chips, big, grid);
 
-  const lang = hass.locale?.language || "de";
   const when = (ts) => {
     const d = new Date(ts * 1000);
-    return new Date().toDateString() === d.toDateString() ? clock(hass, d) : `${d.toLocaleDateString(lang, { weekday: "short" })} ${clock(hass, d)}`;
+    return new Date().toDateString() === d.toDateString() ? clock(hass, d) : `${formatDate(hass, d, { weekday: "short" })} ${clock(hass, d)}`;
   };
   const showBig = (e) => {
     const img = h("img", { alt: "", src: `/api/frigate/${e.instance}/notifications/${e.id}/snapshot.jpg` });
@@ -161,23 +161,59 @@ export function recentMotions(ctx, camIds, { limit = 6 } = {}) {
   const pick = h("button", { class: "hp-round ghost small hp-sec-recent-pick", "aria-label": t("sec_recent_cams"), title: t("sec_recent_cams") }, icon("mdi:cctv"));
   const head = h("div", { class: "hp-label hp-ov-label hp-sec-recent-head" }, h("span", {}, t("sec_recent")), pick);
   const box = h("div", { class: "hp-sec-recent-box" }, head, big, grid);
-  const lang = hass.locale?.language || "de";
   const when = (ts) => {
     const d = new Date(ts * 1000);
-    return new Date().toDateString() === d.toDateString() ? clock(hass, d) : `${d.toLocaleDateString(lang, { weekday: "short" })} ${clock(hass, d)}`;
+    return new Date().toDateString() === d.toDateString() ? clock(hass, d) : `${formatDate(hass, d, { weekday: "short" })} ${clock(hass, d)}`;
   };
   const label = (e) => subLabel(e) || t(`vis_l_${e.label}`) || e.label;
   pick.addEventListener("click", () => openMotionCams(ctx, camIds, () => load()));
+  // A clip from a camera's own recordings (A239): its thumbnail, played big from Home Assistant's media source on a tap.
+  const clipItem = (c) => {
+    const camName = hass.states[c.camera]?.attributes?.friendly_name || c.camera;
+    const el = h("button", { class: "hp-vis-item clip own" },
+      c.thumb ? h("img", { alt: "", loading: "lazy", src: c.thumb }) : h("span", { class: "hp-vis-noimg" }, icon("mdi:cctv")),
+      h("span", { class: "tag" }, icon("mdi:filmstrip")),
+      h("div", { class: "cap" }, h("b", {}, t("sec_clip")), h("small", {}, `${c.at ? when(c.at.getTime() / 1000) : c.title} · ${camName}`)));
+    el.addEventListener("click", async () => {
+      big._stop?.();
+      const close = h("button", { class: "hp-round ghost small", "aria-label": t("close") }, icon("mdi:close"));
+      close.addEventListener("click", (ev) => { ev.stopPropagation(); big.hidden = true; big.replaceChildren(); });
+      const media = h("video", { muted: true, playsinline: true, controls: true, autoplay: true, ...(c.thumb ? { poster: c.thumb } : {}) });
+      media.muted = true; media.playsInline = true; media.controls = true; media.setAttribute("playsinline", "");
+      big.replaceChildren(media, h("div", { class: "cap" }, icon("mdi:filmstrip"), h("b", {}, t("sec_clip")), h("small", {}, `${camName} · ${c.at ? when(c.at.getTime() / 1000) : c.title}`)), close);
+      big.hidden = false;
+      big.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      try {
+        const url = await clipUrl(ctx.hass, c.id);
+        if (url && media.isConnected) { media.src = url; media.play?.().catch(() => {}); }
+      } catch {
+        if (media.isConnected) media.replaceWith(h("div", { class: "hp-qempty" }, t("sec_clip_failed")));
+      }
+    });
+    return el;
+  };
   const load = async () => {
-    // Without Frigate there are no movements to show: the part stays away.
-    if (!frigateCams(hass).length) { box.hidden = true; return; }
-    const own = await motionCamPref(hass);
+    // Without Frigate and without clips picked in the settings there are no movements to show: the part stays away.
+    const hasFrigate = frigateCams(hass).length > 0;
+    const hasClips = clipSources(ctx.settings?.s).length > 0;
+    if (!hasFrigate && !hasClips) { box.hidden = true; return; }
+    pick.hidden = !hasFrigate;
+    const own = hasFrigate ? await motionCamPref(hass) : null;
     const only = own ?? camIds;
     big.hidden = true;
     big.replaceChildren();
-    const list = only.length ? await loadVisits(hass, { hours: 72, labels: null, limit, only }) : [];
-    if (!list.length) { grid.replaceChildren(h("div", { class: "hp-qempty" }, t(only.length ? "sec_recent_none" : "sec_recent_no_pick"))); return; }
-    grid.replaceChildren(...list.slice(0, limit).map((e) => {
+    const [list, clips] = await Promise.all([
+      hasFrigate && only.length ? loadVisits(hass, { hours: 72, labels: null, limit, only }) : [],
+      hasClips ? cameraClips(hass, ctx.settings.s, { limit }).catch(() => []) : [],
+    ]);
+    // Frigate and the clips together, by time (A239); Frigate's filters only ever applied to Frigate.
+    const merged = [...list.map((e) => ({ ts: e.start_time, e })), ...clips.map((c) => ({ ts: c.at ? c.at.getTime() / 1000 : 0, c }))]
+      .sort((a, b) => b.ts - a.ts).slice(0, limit);
+    if (!merged.length) { grid.replaceChildren(h("div", { class: "hp-qempty" }, t(hasClips || only.length ? "sec_recent_none" : "sec_recent_no_pick"))); return; }
+    grid.replaceChildren(...merged.map(({ e, c }) => (c ? clipItem(c) : frigateItem(e))));
+  };
+  const frigateItem = (e) => {
+    {
       // Like Frigate: the short animated preview in the grid (the still picture until it has loaded or if there is none).
       const base = `/api/frigate/${e.instance}/notifications/${e.id}`;
       const img = h("img", { alt: "", loading: "lazy", src: `${base}/thumbnail.jpg` });
@@ -236,7 +272,7 @@ export function recentMotions(ctx, camIds, { limit = 6 } = {}) {
         big.scrollIntoView({ block: "nearest", behavior: "smooth" });
       });
       return el;
-    }));
+    }
   };
   load();
   return box;

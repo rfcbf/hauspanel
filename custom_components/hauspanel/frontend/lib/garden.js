@@ -1,6 +1,6 @@
 // Garden popup: every irrigation zone as a card with spraying water while it runs, minutes left,
 // today's watering time and the next run; rain expected today shows as a hint.
-import { h, icon } from "./util.js";
+import { h, icon, formatDate } from "./util.js";
 import { openMoreInfo } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
@@ -70,7 +70,7 @@ export function openGarden(ctx) {
       if (on && left != null && (!el._start || left > el._start)) el._start = left;
       if (!on) el._start = null;
       big.textContent = on && left != null ? `${Math.ceil(left)}′` : "";
-      sub.textContent = on ? t("gd_watering") : today ? t("gd_today_min", { n: fmt(hs, today) }) : nextD ? t("gd_next", { when: nextD.toLocaleDateString(hs.locale?.language || "de", { weekday: "short" }) + " " + clock(hs, nextD) }) : t("gd_idle");
+      sub.textContent = on ? t("gd_watering") : today ? t("gd_today_min", { n: fmt(hs, today) }) : nextD ? t("gd_next", { when: formatDate(hs, nextD, { weekday: "short" }) + " " + clock(hs, nextD) }) : t("gd_idle");
       autoTag.textContent = z.auto ? (hs.states[z.auto]?.state === "on" ? t("gd_auto_on") : t("gd_auto_off")) : "";
       autoTag.hidden = !z.auto;
     };

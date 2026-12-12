@@ -17,6 +17,17 @@ export function defaultPanelFixes({ user, system, local, from, isAdmin }) {
   return out;
 }
 
+/** The address a panel is reached at: the MobilePanel moved from /iphonepanel to /mobilepanel (#113). */
+export const panelPathOf = (panelId) => (panelId === "iphonepanel" ? "mobilepanel" : panelId);
+
+/**
+ * The start page switch (A227, #156): it saves the address the panel is reached at, and shows "on" for either
+ * name of the MobilePanel, since an old default still says iphonepanel until the panel moves it.
+ */
+export function isStartPanel(value, panelId) {
+  return !!value && (value === panelId || value === panelPathOf(panelId));
+}
+
 /** Reads the old JSON string from localStorage; anything unreadable counts as nothing. */
 function readLocal() {
   try {

@@ -1,5 +1,5 @@
 // Weather from Home Assistant's own weather entity, with Open-Meteo as a fallback.
-import { h, icon, formatTime, formatDate, formatNumber, sameDay } from "./util.js";
+import { h, icon, formatTime, formatDate, formatNumber, sameDay, fmtState } from "./util.js";
 import { WEATHER_ICONS } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
@@ -280,7 +280,7 @@ export function openWeather(ctx) {
     const moon = isNight(sun, now) ? moonPhase(hass) : null;
     const facts = [
       c.apparent != null ? ["mdi:thermometer", n(c.apparent), t("feels_like")] : null,
-      moon ? [moon.icon, hass.formatEntityState?.(hass.states[moon.id]) || moon.phase, t("moon_phase"), "moonfact"]
+      moon ? [moon.icon, fmtState(hass, hass.states[moon.id]) || moon.phase, t("moon_phase"), "moonfact"]
         : c.humidity != null ? ["mdi:water-percent", `${formatNumber(hass, c.humidity, 0)} %`, t("humidity")] : null,
       c.wind ? ["mdi:weather-windy", c.wind, t("wind")] : null,
       nextSun ? [nextSun[0], formatTime(hass, nextSun[1]), sunUp ? t("sunset") : t("sunrise")] : null,

@@ -87,3 +87,15 @@ test("other time starts at the longest fixed time and reads in hours and minutes
   assert.equal(leftText(customStep(customStart(true), 1)), "1 h 15 min");
   assert.equal(leftText(720), "12 h");
 });
+
+test("A254: a list row says how long it has been so; a timer comes first; nothing for unavailable", async () => {
+  const { withSince } = await import(LIB + "timers.js");
+  const since = () => "5 min";
+  const ctx = { timers: { at: (id) => (id === "light.t" ? Date.now() + 12 * 60000 : null) } };
+  const st = { state: "off", last_changed: new Date(Date.now() - 300000).toISOString() };
+  assert.equal(withSince(ctx, "light.a", "Off", st, since), "Off · 5 min");
+  assert.match(withSince(ctx, "light.t", "On", { ...st, state: "on" }, since), /^On · /);
+  assert.doesNotMatch(withSince(ctx, "light.t", "On", { ...st, state: "on" }, since), /5 min$/, "the timer, not the time since");
+  assert.equal(withSince(ctx, "light.a", "Unavailable", { state: "unavailable", last_changed: st.last_changed }, since), "Unavailable");
+  assert.equal(withSince({}, "light.a", "Off", undefined, since), "Off");
+});

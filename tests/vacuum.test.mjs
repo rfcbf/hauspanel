@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIB, fakeHass } from "./fake.mjs";
 
-const { cleanAreas, pickedAreas, CLEAN_AREA } = await import(LIB + "vacuum.js");
+const { cleanAreas, pickedAreas, CLEAN_AREA, vacuumSlots } = await import(LIB + "vacuum.js");
+const { durationMin } = await import(LIB + "popkit.js");
 
 test("A216: the mapped areas of a robot that can clean by area, in Home Assistant's order", () => {
   const hass = fakeHass({ areas: { kitchen: { area_id: "kitchen", name: "Kitchen" }, bath: { area_id: "bath", name: "Bath" }, hall: { area_id: "hall", name: "Hall" } } });
@@ -20,4 +21,62 @@ test("A216: picked areas keep the order they were tapped in, and ones that are g
   assert.deepEqual(pickedAreas(["bath", "kitchen"], areas), ["bath", "kitchen"]);
   assert.deepEqual(pickedAreas(["garage", "kitchen"], areas), ["kitchen"]);
   assert.deepEqual(pickedAreas([], areas), []);
+});
+
+test("A228: Roborock and Ecovacs sensors by their keys in any language, English endings as before", () => {
+  const hass = fakeHass({
+    states: {
+      "vacuum.robbi": "docked", "sensor.robbi_reinigungsbereich": "23", "sensor.robbi_reinigungszeit": "1260", "sensor.robbi_status": "charging",
+      "sensor.robbi_batterie": "88", "sensor.robbi_gesamtreinigungsbereich": "900",
+      "vacuum.x20": "docked", "sensor.x20_cleaning_area": "12", "sensor.x20_cleaning_time": "30", "sensor.x20_filter_life_level": "70",
+    },
+    entities: {
+      "vacuum.robbi": { device_id: "r", platform: "roborock" },
+      "sensor.robbi_reinigungsbereich": { device_id: "r", platform: "roborock", translation_key: "cleaning_area" },
+      "sensor.robbi_reinigungszeit": { device_id: "r", platform: "roborock", translation_key: "cleaning_time" },
+      "sensor.robbi_status": { device_id: "r", platform: "roborock", translation_key: "status" },
+      "sensor.robbi_gesamtreinigungsbereich": { device_id: "r", platform: "roborock", translation_key: "total_cleaning_area" },
+      "sensor.robbi_batterie": { device_id: "r", platform: "roborock" },
+      "vacuum.x20": { device_id: "x", platform: "xiaomi_miot" },
+      "sensor.x20_cleaning_area": { device_id: "x", platform: "xiaomi_miot" },
+      "sensor.x20_cleaning_time": { device_id: "x", platform: "xiaomi_miot" },
+      "sensor.x20_filter_life_level": { device_id: "x", platform: "xiaomi_miot" },
+    },
+  });
+  hass.states["sensor.robbi_batterie"].attributes.device_class = "battery";
+  const r = vacuumSlots(hass, "r");
+  assert.equal(r.area, "sensor.robbi_reinigungsbereich");
+  assert.equal(r.time, "sensor.robbi_reinigungszeit");
+  assert.equal(r.status, "sensor.robbi_status");
+  assert.equal(r.battery, "sensor.robbi_batterie");
+  const x = vacuumSlots(hass, "x");
+  assert.equal(x.area, "sensor.x20_cleaning_area");
+  assert.equal(x.time, "sensor.x20_cleaning_time");
+  assert.equal(x.filter, "sensor.x20_filter_life_level");
+});
+
+test("A228: the cleaning time is read by its unit: seconds, minutes, hours, none", () => {
+  const hass = fakeHass({ states: { "sensor.s": "1260", "sensor.m": "21", "sensor.h": "0.5", "sensor.n": "21", "sensor.x": "unknown" } });
+  hass.states["sensor.s"].attributes.unit_of_measurement = "s";
+  hass.states["sensor.m"].attributes.unit_of_measurement = "min";
+  hass.states["sensor.h"].attributes.unit_of_measurement = "h";
+  assert.equal(durationMin(hass, "sensor.s"), 21);
+  assert.equal(durationMin(hass, "sensor.m"), 21);
+  assert.equal(durationMin(hass, "sensor.h"), 30);
+  assert.equal(durationMin(hass, "sensor.n"), 21);
+  assert.equal(durationMin(hass, "sensor.x"), null);
+  assert.equal(durationMin(hass, undefined), null);
+});
+
+test("A238: Roborock's mop intensity, mop mode and cleaning mode, config entities too, only from roborock, in that order", async () => {
+  const { roborockSelects } = await import(LIB + "vacuum.js");
+  const e = (key, extra = {}) => ({ device_id: "r", platform: "roborock", translation_key: key, entity_category: "config", ...extra });
+  const hass = fakeHass({
+    states: { "select.robbi_wischmodus": "standard", "select.robbi_wasserstaerke": "moderate", "select.robbi_reinigungsroute": "fast",
+      "select.robbi_reinigungsmodus": "vacuum", "select.other_mop": "low" },
+    entities: { "select.robbi_wischmodus": e("mop_mode"), "select.robbi_wasserstaerke": e("mop_intensity"), "select.robbi_reinigungsroute": e("cleaning_route"),
+      "select.robbi_reinigungsmodus": e("cleaning_mode"), "select.other_mop": { device_id: "r", platform: "dreame_vacuum", translation_key: "mop_intensity" } },
+  });
+  assert.deepEqual(roborockSelects(hass, "r"), ["select.robbi_wasserstaerke", "select.robbi_wischmodus", "select.robbi_reinigungsmodus"]);
+  assert.deepEqual(roborockSelects(hass, "x"), []);
 });

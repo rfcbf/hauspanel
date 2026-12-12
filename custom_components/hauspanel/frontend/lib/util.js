@@ -139,6 +139,33 @@ export function addDays(d, n) {
   return x;
 }
 
+/**
+ * The first day of the week, 0 = Sunday … 6 = Saturday (A247, #174). Home Assistant's profile setting
+ * first_weekday is a weekday ("sunday" …) or its default "language", the language's own first day. That one is
+ * read like the HA frontend does, through Intl.Locale(…).weekInfo (whose firstDay counts 1 = Monday … 7 = Sunday);
+ * a browser without weekInfo (Safari 15) gets a short list of languages that start on Sunday, everything else
+ * Monday. `weekInfo(tag)` is only passed in by the tests.
+ */
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const SUNDAY_FIRST = /^(en-(us|ca|au|nz|ph|za|in)|ja|he|iw|ko|pt-br|zh-(tw|hk)|hi|th|ar)(-|_|$)/i;
+const browserWeekInfo = (tag) => {
+  try {
+    const d = new Intl.Locale(tag).weekInfo?.firstDay;
+    return Number.isInteger(d) ? d : null;
+  } catch {
+    return null;
+  }
+};
+export function firstWeekday(hass, weekInfo = browserWeekInfo) {
+  const set = String(hass?.locale?.first_weekday || "language").trim().toLowerCase();
+  const named = DAYS.indexOf(set);
+  if (named >= 0) return named;
+  const lang = String(hass?.locale?.language || hass?.language || "");
+  const d = lang ? weekInfo(lang) : null;
+  if (Number.isInteger(d) && d >= 1 && d <= 7) return d % 7;
+  return SUNDAY_FIRST.test(lang) ? 0 : 1;
+}
+
 /** Hue/saturation (0-360/0-100) to a CSS colour. */
 export const hsCss = (hs, l = 60) => `hsl(${hs[0]}, ${Math.max(hs[1], 30)}%, ${l}%)`;
 
@@ -191,10 +218,16 @@ export function formatNumber(hass, v, digits) {
 }
 
 /** Clock time following the user's HA profile (time format: language, system, 12 or 24 hours). */
+/**
+ * The time zone to show times in (A249, #176): Home Assistant's profile can say "server", then every clock and
+ * time follows the home's zone instead of the screen's. Day boundaries (today, tomorrow) stay with the screen.
+ */
+export const tzOf = (hass) => (hass?.locale?.time_zone === "server" && hass?.config?.time_zone ? { timeZone: hass.config.time_zone } : {});
+
 export function formatTime(hass, d) {
   const lang = hass.locale?.language || hass.language;
   const tf = hass.locale?.time_format;
-  const opts = { hour: "2-digit", minute: "2-digit" };
+  const opts = { hour: "2-digit", minute: "2-digit", ...tzOf(hass) };
   if (tf === "24") opts.hourCycle = "h23";
   else if (tf === "12") opts.hour12 = true;
   else if (tf === "system") {
@@ -205,7 +238,7 @@ export function formatTime(hass, d) {
 }
 
 export function formatDate(hass, d, opts) {
-  return d.toLocaleDateString(hass.locale?.language || hass.language, opts);
+  return d.toLocaleDateString(hass.locale?.language || hass.language, { ...opts, ...tzOf(hass) });
 }
 
 /** Pointer gesture: short tap or hold (500 ms), without firing both. */
@@ -345,4 +378,35 @@ export function movedPath(url, from, to) {
   const rest = u.slice(head.length);
   if (rest && !"/?#".includes(rest[0])) return null;
   return `/${to}${rest}`;
+}
+
+/**
+ * Temperatures in Celsius, for the checks that drop odd readings (A229, #173): a sauna, a hot water tank or a
+ * placeholder like -39°. Those limits are in °C; a home set to °F reads 68 for a room, so the value is turned
+ * into °C first. A sensor says its own unit, a thermostat speaks in Home Assistant's unit system. Shown is
+ * always the value as it is.
+ */
+export const tempUnit = (hass) => hass?.config?.unit_system?.temperature || "°C";
+export function toCelsius(v, unit) {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return /F$/i.test(String(unit || "").trim()) ? ((n - 32) * 5) / 9 : n;
+}
+/** A temperature sensor's reading in °C, by its own unit (none: Home Assistant's). */
+export const sensorCelsius = (hass, id) => toCelsius(hass?.states?.[id]?.state, hass?.states?.[id]?.attributes?.unit_of_measurement || tempUnit(hass));
+/** A thermostat's value (current_temperature and co.) in °C. */
+export const climateCelsius = (hass, v) => toCelsius(v, tempUnit(hass));
+
+/**
+ * Home Assistant's own text for a state, or undefined. Never throws: HA's formatEntityState reads
+ * state.entity_id, so a device that vanished (no state) used to stop the whole update (A252, #179).
+ */
+export function fmtState(hass, st) {
+  if (!st || typeof hass?.formatEntityState !== "function") return undefined;
+  try {
+    return hass.formatEntityState(st);
+  } catch {
+    return undefined;
+  }
 }

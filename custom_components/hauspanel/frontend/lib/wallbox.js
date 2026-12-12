@@ -1,7 +1,7 @@
 // Wallbox popup: power flowing from the wallbox into the car (green when the sun pays for it), this charge in kWh
 // and euros, the car's battery and when it will be full, the charger's own charge mode and charge
 // limit where it has them, and start/stop charging (two taps).
-import { h, icon, formatTime } from "./util.js";
+import { h, icon, formatTime, fmtState } from "./util.js";
 import { openMoreInfo, roundBtn } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { watts, formatWatts } from "./usage.js";
@@ -131,7 +131,7 @@ export function useModes(hass, id) {
   const list = st.attributes?.options;
   if (!Array.isArray(list) || !list.length) return null;
   // The label follows Home Assistant's own translation of the option when it has one.
-  return list.map((value) => ({ value, label: hass.formatEntityState?.({ ...st, state: value }) || String(value), active: value === st.state }));
+  return list.map((value) => ({ value, label: fmtState(hass, { ...st, state: value }) || String(value), active: value === st.state }));
 }
 
 /** How long a charge still has to run, in minutes (see chargeLeftMin), or null. */
@@ -175,7 +175,7 @@ export function evccVehicle(hass, id) {
   const v = String(st.state ?? "").trim();
   if (!v || ["null", "none", "unavailable", "unknown"].includes(v.toLowerCase())) return null;
   const title = String(st.attributes?.vehicle?.name || "").trim();
-  return title || hass.formatEntityState?.(st) || v;
+  return title || fmtState(hass, st) || v;
 }
 
 /**

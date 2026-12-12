@@ -238,5 +238,5 @@ test("A191: the device popup's power button and the room popup's switches go thr
   const dom = await readFile(new URL(LIB + "domains.js"), "utf8");
   assert.match(dom, /pw\.addEventListener\("click", \(\) => \{ if \(confirmFirst\(ctx, entityId\)\) call\(d, "toggle"\)/);
   const rp = await readFile(new URL(LIB + "roompop.js"), "utf8");
-  assert.equal((rp.match(/confirmFirst\(ctx, id\)/g) || []).length, 3, "lamp switch, lamp slider at 0, other switches");
+  assert.equal((rp.match(/confirmFirst\(ctx, id\)/g) || []).length, 4, "lamp switch, lamp slider at 0, other switches, light group added by hand (A253)");
 });

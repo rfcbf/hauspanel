@@ -2,7 +2,7 @@
 // heat pump, then calm rows; shades as windows under the sun. Each has a "List" button to the classic view,
 // and Settings → Look can switch back to the classic popups altogether.
 import { ruleOff } from "./rules.js";
-import { h, icon, domainOf, slider, toggleSwitch, entityName, formatTime } from "./util.js";
+import { h, icon, domainOf, slider, toggleSwitch, entityName, formatTime, sensorCelsius, climateCelsius, fmtState } from "./util.js";
 import { isOn, hideMatcher, roomClimate, shownAreas } from "./model.js";
 import { openClimateSheet } from "./catsheets.js";
 import { openSheet } from "./dialogs.js";
@@ -14,9 +14,12 @@ import { heatPumps, openHeatPump } from "./heatpump.js";
 import { loadVisits } from "./visitors.js";
 import { openLeave } from "./leave.js";
 import { t } from "./i18n.js";
+import { withSince } from "./timers.js";
+import { openPlayer } from "./media.js";
 import { windowState, windowIcon, windowText } from "./windows.js";
 import { svgEl, btn, twoTap, fmt, ring, stat, ago, since, hint } from "./popkit.js";
 import { openVisitors, recentMotions, frigateCams } from "./visitors.js";
+import { clipSources } from "./clips.js";
 
 export const classicPopups = (ctx) => !!ctx.settings.s.classicPopups;
 
@@ -188,7 +191,8 @@ export function openSecurityOverview(ctx, openClassic) {
 
   const cams = cameraList(ctx).items;
   const lay = secLayout(ctx);
-  const recent = frigateCams(ctx.hass).length && lay.on.has("recent") ? recentMotions(ctx, cams) : null;
+  // Frigate, or a camera's own clips picked in the settings (A239).
+  const recent = (frigateCams(ctx.hass).length || clipSources(ctx.settings?.s).length) && lay.on.has("recent") ? recentMotions(ctx, cams) : null;
   const parts = {
     alarm: alarmId ? [aCard, modeBox, blockers] : [],
     doors: [openBox, closedHead, closedBox],
@@ -209,7 +213,7 @@ export function openSecurityOverview(ctx, openClassic) {
       const [ic, tone] = ALARM_LOOK[st?.state] || ["mdi:shield-outline", "off"];
       aIc.icon = ic;
       aCard.dataset.tone = tone;
-      aState.textContent = st ? (hs.formatEntityState?.(st) || st.state) : t("unavailable");
+      aState.textContent = st ? (fmtState(hs, st) || st.state) : t("unavailable");
       const by = st?.attributes.changed_by;
       aSub.textContent = [by ? t("ov_by", { who: by }) : null, st ? t("ov_since", { when: since(st.last_changed) }) : null].filter(Boolean).join(" · ");
       modeBtns.forEach((b) => b.classList.toggle("active", b.dataset.state === st?.state || (st?.state === "arming" && b.dataset.state === st.attributes.next_state)));
@@ -552,6 +556,64 @@ export function openLightOverview(ctx, lights, openClassic, byRoom) {
   sheet.updaters.push(draw);
 }
 
+/**
+ * Every player by room (A255, #183): its cover, what it plays, play or pause; only the ones playing, or all.
+ * A tap opens the player itself.
+ */
+export function openMediaOverview(ctx, players) {
+  const sheet = openSheet(ctx, { title: t("tab_media"), subtitle: "", cls: "appliance ov-media" });
+  const ids = players();
+  const roomOf = (id) => ctx.model.areaById.get(ctx.model.areaOf[id]);
+  const order = new Map(ctx.model.areas.map((a, i) => [a.id, i]));
+  ids.sort((a, b) => (order.get(roomOf(a)?.id) ?? 999) - (order.get(roomOf(b)?.id) ?? 999));
+  const playing = (hs, id) => hs.states[id]?.state === "playing";
+  let onlyOn = ids.some((id) => playing(ctx.hass, id));
+  const chips = h("div", { class: "hp-modes hp-pk-chips hp-ov-chips" });
+  const cOn = h("button", { class: "hp-chip" }, t("ov_only_on"));
+  const cAll = h("button", { class: "hp-chip" }, t("media_all_players"));
+  cOn.addEventListener("click", () => { onlyOn = true; draw(ctx.hass); });
+  cAll.addEventListener("click", () => { onlyOn = false; draw(ctx.hass); });
+  chips.append(cOn, cAll);
+  const list = h("div", { class: "hp-ov-list-rows" });
+  const empty = h("div", { class: "hp-qempty" }, t("nothing_playing"));
+  const rows = ids.map((id) => {
+    const el = row({ ic: "mdi:speaker", onClick: () => openPlayer(ctx, id) });
+    const cover = h("img", { class: "hp-ov-cover", alt: "", hidden: true });
+    el.icEl.parentElement.append(cover);
+    const pp = h("button", { class: "hp-round small", "aria-label": t("play_pause") }, icon("mdi:play"));
+    pp.addEventListener("click", (e) => { e.stopPropagation(); ctx.hass.callService("media_player", "media_play_pause", { entity_id: id }); });
+    el.right.append(pp);
+    el.upd = (hs) => {
+      const st = hs.states[id];
+      const a = st?.attributes || {};
+      const on = playing(hs, id);
+      el.name.textContent = `${roomOf(id)?.name || entityName(hs, id)}`;
+      const what = [a.media_title, a.media_artist].filter(Boolean).join(" · ") || a.app_name || fmtState(hs, st) || st?.state || "";
+      el.sub.textContent = roomOf(id) ? `${entityName(hs, id, roomOf(id)?.name)} · ${what}` : what;
+      el.classList.toggle("lit", on);
+      const pic = a.entity_picture && ["playing", "paused"].includes(st?.state) ? a.entity_picture : "";
+      if (cover.dataset.src !== pic) { cover.dataset.src = pic; if (pic) cover.src = pic; }
+      cover.hidden = !pic;
+      el.icEl.hidden = !!pic;
+      pp.querySelector("ha-icon").icon = on ? "mdi:pause" : "mdi:play";
+      pp.hidden = !st || ["off", "unavailable", "unknown", "standby"].includes(st.state);
+      el.hidden = onlyOn && !on;
+    };
+    return el;
+  });
+  list.append(...rows, empty);
+  sheet.body.append(chips, list);
+  const draw = (hs) => {
+    if (onlyOn && !ids.some((id) => playing(hs, id))) onlyOn = false;
+    cOn.classList.toggle("active", onlyOn);
+    cAll.classList.toggle("active", !onlyOn);
+    rows.forEach((r) => r.upd(hs));
+    empty.hidden = rows.some((r) => !r.hidden);
+  };
+  draw(ctx.hass);
+  sheet.updaters.push(draw);
+}
+
 /** One room's lamps with a switch each; closing it goes back to the overview underneath. */
 function openRoomLights(ctx, r) {
   const sheet = openSheet(ctx, { title: r.a.name, subtitle: t("cat_light"), cls: "qsheet ov-room-lights" });
@@ -565,7 +627,7 @@ function openRoomLights(ctx, r) {
     el.upd = (hs) => {
       const st = hs.states[id];
       const b = st?.attributes.brightness;
-      sub.textContent = isOn(st) ? (b ? `${Math.round((b / 255) * 100)} %` : t("on")) : t("off");
+      sub.textContent = withSince(ctx, id, isOn(st) ? (b ? `${Math.round((b / 255) * 100)} %` : t("on")) : t("off"), st, since);
       el.classList.toggle("on", isOn(st));
       sw.classList.toggle("on", isOn(st));
     };
@@ -597,9 +659,10 @@ export function openClimateOverview(ctx, climates, openClassic) {
   const rooms = areas.filter((a) => !isOutside(a) && (a.temperature || climOf(a).length));
   const readT = (hs, a) => {
     let v = Number(hs.states[a.temperature]?.state);
+    let c = sensorCelsius(hs, a.temperature);
     const cl = roomClimate(hs, climOf(a), ctx.settings.s.roomClimate?.[a.id]);
-    if (!Number.isFinite(v) && cl) v = Number(hs.states[cl]?.attributes.current_temperature);
-    return Number.isFinite(v) && v > -20 && v < 50 ? v : null;
+    if (!Number.isFinite(v) && cl) { v = Number(hs.states[cl]?.attributes.current_temperature); c = climateCelsius(hs, v); }
+    return Number.isFinite(v) && c != null && c > -20 && c < 50 ? v : null;
   };
   const heating = (hs, a) => climOf(a).some((id) => ["heating", "preheating"].includes(hs.states[id]?.attributes.hvac_action));
   const outdoor = areas.filter((a) => isOutside(a) && a.temperature).map((a) => a.temperature)[0]
