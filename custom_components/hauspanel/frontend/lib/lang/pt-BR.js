@@ -1,5 +1,9 @@
 // Brazilian Portuguese texts (fork da casa). Keys and {placeholders} as in English; missing keys fall back to pt.js.
 export default {
+  layout_mobile_hint: "Só nesta tela. Com Ícones ou Painel, o MobilePanel mostra a visualização de celular enquanto a tela é pequena e o layout escolhido quando ela é grande, então um celular dobrável muda ao abrir.",
+  printer_printing: "Imprimindo",
+  printer_ready: "Pronta",
+  intg_octoprint: "Janela da impressora 3D para OctoPrint",
   media_in_n_rooms: "Tocando em {n} cômodos",
   media_all_players: "Todos os players",
   sec_clip: "Clipe",
@@ -611,6 +615,7 @@ export default {
   side_scenes_big: "Grandes, um por linha",
   side_cams_hint: "Ao vivo, uma embaixo da outra nesta ordem. Toque numa no painel para vê-la em tela cheia.",
   side_agenda_count: "Eventos mostrados",
+  side_todo_count: "Lembretes mostrados",
   today_all: "Todos",
   air_lim_co2: "CO₂ a partir de",
   air_lim_humidity: "Umidade a partir de",
