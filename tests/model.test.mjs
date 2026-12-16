@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { LIB, fakeHass } from "./fake.mjs";
 
-const { buildModel, hideMatcher } = await import(LIB + "model.js");
+const { buildModel, hideMatcher, downPlayers, registrySignature } = await import(LIB + "model.js");
 
 const house = () => fakeHass({
   floors: { ground: { floor_id: "ground", name: "Ground floor", level: 0 }, upper: { floor_id: "upper", name: "Upper floor", level: 1 } },
@@ -971,4 +971,30 @@ test("A271: the climate chip and card leave outdoor rooms and the weather sensor
   assert.equal(c.range, "19–22°", "no garden, no weather sensor");
   c = climateSummary({ model, settings: { s: {} } }, hass, []);
   assert.equal(c.range, "2–22°", "an indoor sensor counts when it is not the weather's");
+});
+
+test("fork: only shown media players that are down count for a new drawing", () => {
+  const hass = fakeHass({
+    states: {
+      "media_player.tv": "unavailable",
+      "media_player.hidden_ha": "unavailable",
+      "media_player.hidden_panel": "unavailable",
+      "media_player.plex_ipad": "unavailable",
+      "media_player.browser": "unavailable",
+      "media_player.speaker": "idle",
+    },
+    entities: {
+      "media_player.tv": { platform: "webostv" },
+      "media_player.hidden_ha": { platform: "unifiprotect", hidden: true },
+      "media_player.hidden_panel": { platform: "cast" },
+      "media_player.plex_ipad": { platform: "plex" },
+      "media_player.browser": { platform: "browser_mod" },
+    },
+  });
+  const hide = { entities: ["media_player.hidden_panel"], platforms: ["plex"] };
+  assert.equal(downPlayers(hass, hide), "media_player.tv");
+  assert.equal(registrySignature(hass, hide)[4], "media_player.tv");
+  // Without the panel's own hiding, only Home Assistant's and Browser Mod's count as hidden.
+  assert.equal(downPlayers(hass), "media_player.hidden_panel,media_player.plex_ipad,media_player.tv");
+  assert.equal(downPlayers(fakeHass({ states: { "media_player.x": "idle" } })), "");
 });

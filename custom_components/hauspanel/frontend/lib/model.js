@@ -611,12 +611,22 @@ function linkMusicAssistant(hass, model, areas) {
 }
 
 /** Signature of the parts of hass that change the model (registries), not states. */
-export function registrySignature(hass) {
+export function registrySignature(hass, hide) {
   // Media players come and go with their reachability (see buildModel): which ones are down is part of it.
-  return [hass.areas, hass.devices, hass.entities, hass.floors, downPlayers(hass)];
+  return [hass.areas, hass.devices, hass.entities, hass.floors, downPlayers(hass, hide)];
 }
-/** The media players that can't be reached right now, as one string. */
-const downPlayers = (hass) => Object.keys(hass.states).filter((id) => id.startsWith("media_player.") && hass.states[id].state === "unavailable").sort().join(",");
+/** The media players that can't be reached right now, as one string.
+ *  Fork da casa: só os que o painel mostraria. Um player escondido (no Home Assistant, nas configurações
+ *  do painel ou do Browser Mod) que cai e volta não muda nada na tela e não deve redesenhar o painel. */
+export function downPlayers(hass, hide) {
+  const down = Object.keys(hass.states).filter((id) => id.startsWith("media_player.") && hass.states[id].state === "unavailable");
+  if (!down.length) return "";
+  const hidden = hideMatcher(hass, hide);
+  return down.filter((id) => {
+    const reg = hass.entities?.[id];
+    return !(reg?.hidden || reg?.entity_category || reg?.platform === "browser_mod" || hidden(id));
+  }).sort().join(",");
+}
 
 export function isOn(st) {
   if (!st) return false;

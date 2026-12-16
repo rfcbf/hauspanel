@@ -72,6 +72,10 @@ setLangBase(new URL("./lib/lang/", import.meta.url).href);
 // Security is not in here: its state is built in the head itself, because the page leaves it out.
 const BAND_ROW = { energy: ".hp-en-bar-top", rooms: ".hp-ph-views" };
 
+// Fork da casa: posição dos players caídos em registrySignature e quanto esperar antes de redesenhar por eles.
+const DOWN_AT = 4;
+const DOWN_WAIT = 90e3;
+
 class HausPanelElement extends HTMLElement {
   constructor() {
     super();
@@ -227,7 +231,7 @@ class HausPanelElement extends HTMLElement {
     this._rulesSig = JSON.stringify(adminRules(this.settings.s));
     this._hass = this._ruled(this._rawHass);
     this.model = this._buildModel();
-    this._sig = registrySignature(this._hass);
+    this._sig = registrySignature(this._hass, this.settings.s.hide);
     this.agenda = new Agenda(this, () => this._agendaChanged());
     this.weather = new Weather(this, () => this._weatherChanged());
     // "Off in 30 min": Home Assistant keeps the timers; tiles and popups show them.
@@ -317,6 +321,8 @@ class HausPanelElement extends HTMLElement {
     LIVE.delete(this);
     clearInterval(this._clockTimer);
     this._clockTimer = null;
+    clearTimeout(this._downTimer);
+    this._downTimer = null;
     this._awake?.stop();
     this._awake = null;
     if (this.settings.device.hideSidebar) fireHass(this, "hass-dock-sidebar", { dock: this._prevDock || "docked" });
@@ -325,8 +331,26 @@ class HausPanelElement extends HTMLElement {
   _onHass() {
     loadPlugLinks(this._hass, () => this._rerenderSoon());
     loadRegisters(this._hass, () => this._rerenderSoon());
-    const sig = registrySignature(this._hass);
-    if (sig.some((x, i) => x !== this._sig[i])) {
+    const sig = registrySignature(this._hass, this.settings.s.hide);
+    const changed = sig.findIndex((x, i) => x !== this._sig[i]);
+    // Fork da casa: um player que só caiu ou voltou (último item) espera 90 s antes de redesenhar.
+    // Redesenhar recria todos os cards e reconecta as câmeras, e players que oscilam deixavam o painel piscando.
+    // Se voltar ao que está na tela antes disso, nada é redesenhado.
+    if (changed === DOWN_AT && !this._downDue && !this._downTimer) {
+      this._downTimer = setTimeout(() => {
+        this._downTimer = null;
+        this._downDue = true;
+        if (this._hass) this._onHass();
+      }, DOWN_WAIT);
+    } else if (changed === -1) {
+      clearTimeout(this._downTimer);
+      this._downTimer = null;
+      this._downDue = false;
+    }
+    if (changed !== -1 && (changed !== DOWN_AT || this._downDue)) {
+      clearTimeout(this._downTimer);
+      this._downTimer = null;
+      this._downDue = false;
       this._sig = sig;
       this.model = this._buildModel();
       if (!this._main.querySelector(".sorting")) this._rerenderSoon();
@@ -365,7 +389,7 @@ class HausPanelElement extends HTMLElement {
     if (rules !== this._rulesSig) {
       this._rulesSig = rules;
       this._hass = this._ruled(this._rawHass);
-      this._sig = registrySignature(this._hass);
+      this._sig = registrySignature(this._hass, this.settings.s.hide);
       this.model = this._buildModel();
     } else if (JSON.stringify(this.settings.s.hide || {}) + (this.settings.s.hueGroups ? "|hue" : "") !== this._hideSig) this.model = this._buildModel();
     this._rerenderSoon();
