@@ -1,8 +1,9 @@
 // Sockets that measure power: the "meter only" tile text, the appliance status from WashData-like
 // integrations, and the usage block in the popup (now, today, 7 days, month, last 24 hours).
-import { h, icon, formatNumber, startOfDay, addDays, memo, devEntities, devIdx } from "./util.js";
+import { h, icon, formatNumber, formatTime, haZone, zoneParts, zoneDate, memo, devEntities, devIdx } from "./util.js";
 import { t } from "./i18n.js";
 import { hideMatcher } from "./model.js";
+import { historyChart, runBand } from "./popkit.js";
 
 const ON_WATTS = 2; // a plug drawing more than this counts as "on"
 
@@ -108,12 +109,12 @@ export const APPLIANCE_SLOTS = [
   // its states are Home Connect's own (run, finished, delayedstart …). Checked against its translations/en.json.
   // Samsung over LocalThings (A222, #153): machine_state (idle, active, pause), the cycle as a select, the time left in minutes.
   ["state", ["sensor"], /_(zustand|betriebszustand|state|status|operation_state)$/, ["operation_state", "machine_state", "sensor_operation_state"]],
-  ["program", ["sensor", "select"], /_(programm|program|aktives_programm|active_program)$/, ["active_program", "sensor_active_program", "washer_cycle_table_00", "washer_cycle_table_02", "dishwasher_cycle", "dryer_cycle_table_00", "dryer_cycle_table_03"]],
-  ["phase", ["sensor"], /_(aktuelle_phase|current_phase|programmphase|program_phase|process_phase)$/, ["sensor_program_phase"]],
+  ["program", ["sensor", "select"], /_(programm|program|aktives_programm|active_program)$/, ["active_program", "sensor_active_program", "program_id", "washer_cycle_table_00", "washer_cycle_table_02", "dishwasher_cycle", "dryer_cycle_table_00", "dryer_cycle_table_03"]],
+  ["phase", ["sensor"], /_(aktuelle_phase|current_phase|programmphase|program_phase|process_phase)$/, ["sensor_program_phase", "program_phase"]],
   ["progress", ["sensor"], /_(fortschritt|progress)$/, ["program_progress", "wash_progress_percentage", "progress_percentage", "sensor_program_progress"]],
-  ["remaining", ["sensor"], /_(verbleibende_zeit|remaining_time|time_remaining|remaining_programm?e?_time)$/, ["wash_remaining_minutes", "completion_minutes", "sensor_remaining_program_time", "sensor_estimated_remaining_program_time"]],
-  ["end", ["sensor"], /_(endzeit|finish_time|programm?e?_finish_time|fertig_um|finish_at)$/, ["finish_at", "program_finish_time", "finish_time"]],
-  ["elapsed", ["sensor"], /_(verstrichene_zeit|elapsed_time|elapsed_program_time)$/, ["sensor_elapsed_program_time"]],
+  ["remaining", ["sensor"], /_(verbleibende_zeit|remaining_time|time_remaining|remaining_programm?e?_time)$/, ["wash_remaining_minutes", "completion_minutes", "sensor_remaining_program_time", "sensor_estimated_remaining_program_time", "remaining_time"]],
+  ["end", ["sensor"], /_(endzeit|finish_time|programm?e?_finish_time|fertig_um|finish_at)$/, ["finish_at", "program_finish_time", "finish_time", "finish"]],
+  ["elapsed", ["sensor"], /_(verstrichene_zeit|elapsed_time|elapsed_program_time)$/, ["sensor_elapsed_program_time", "elapsed_time"]],
   ["total", ["sensor"], /_(gesamtdauer|total_duration)$/, []],
   ["count", ["sensor"], /_(zyklusanzahl|cycle_count|count_started)$/, ["sensor_count_started"]],
   ["power", ["sensor"], /_(aktuelle_leistung|current_power)$/, []],
@@ -143,6 +144,14 @@ export const printerDevices = (hass) => new Set(Object.values(hass.entities || {
  * The appliance's entities per slot, from its devices in order (the first wins over its twins), the same
  * whatever order the registry lists them in. `keep` narrows the entities (appliancesIn: those in the room).
  */
+/**
+ * A Miele washer's, dryer's or dishwasher's status sensor (#212). It carries the device's name alone, so only its
+ * translation_key "status" tells (homeassistant/components/miele/sensor.py); ovens and hobs have one too, but Miele
+ * puts the kind of machine into the device's model.
+ */
+const mieleStatus = (hass, e) => e.platform === "miele" && e.translation_key === "status" && e.entity_id.startsWith("sensor.")
+  && /wash|dry|dish/i.test(hass.devices?.[e.device_id]?.model || "");
+
 export function applianceSlots(hass, devs, keep = () => true, idx) {
   const out = {};
   const ents = (idx ? devs.flatMap((d) => devEntities(hass, d, idx)) : Object.values(hass.entities || {}).filter((e) => devs.includes(e.device_id)))
@@ -156,7 +165,7 @@ export function applianceSlots(hass, devs, keep = () => true, idx) {
       const dom = id.slice(0, id.indexOf("."));
       const di = domains ? domains.indexOf(dom) : 0;
       if (di < 0 || NOT_SLOT[slot]?.test(id)) continue;
-      const byKey = keys.includes(e.translation_key);
+      const byKey = keys.includes(e.translation_key) || (slot === "state" && mieleStatus(hass, e));
       if (!byKey && !re.test(id)) continue;
       // Own device first, then the domain's order, then a known translation_key, then the id (stable).
       const r = [devs.indexOf(e.device_id), di, byKey ? 0 : 1];
@@ -220,7 +229,7 @@ function applianceDevs(hass, only, hidden) {
     if (!e.device_id || !e.entity_id.startsWith("sensor.") || e.disabled_by) continue;
     // A machine whose state sensor is hidden, in Home Assistant or under Settings → Hiding, stays out (A209).
     if (e.hidden || e.hidden_by || hidden?.(e.entity_id)) continue;
-    if (!(stateRe.test(e.entity_id) || APPLIANCE_SLOTS[0][3].includes(e.translation_key))) continue;
+    if (!(stateRe.test(e.entity_id) || APPLIANCE_SLOTS[0][3].includes(e.translation_key) || mieleStatus(hass, e))) continue;
     if (NOT_SLOT.state.test(e.entity_id) || printers.has(e.device_id)) continue;
     const area = areaOf(hass, e.entity_id);
     if (only !== undefined && area !== only) continue;
@@ -315,10 +324,10 @@ export function applianceFor(hass, entityId, powerId) {
   return null;
 }
 
-// WashData: starting, running, paused, ending; Home Connect: run, pause, delayedstart (see applianceState).
-const RUNNING = new Set(["running", "run", "starting", "ending", "läuft", "on", "active", "washing", "drying", "spinning", "rinsing"]);
-const PAUSED = new Set(["paused", "pause", "interrupted"]);
-const LATER = new Set(["delay_wait", "delayedstart", "delayed_start"]);
+// WashData: starting, running, paused, ending; Home Connect: run, pause, delayedstart; Miele: in_use, rinse_hold, waiting_to_start (see applianceState).
+const RUNNING = new Set(["running", "run", "starting", "ending", "läuft", "on", "active", "washing", "drying", "spinning", "rinsing", "in_use"]);
+const PAUSED = new Set(["paused", "pause", "interrupted", "program_interrupted", "rinse_hold"]);
+const LATER = new Set(["delay_wait", "delayedstart", "delayed_start", "waiting_to_start", "programmed"]);
 
 /** "Running · 45 % · 32 min left" while the appliance runs (or pauses), "Starts later" while it waits, else null. */
 export function applianceText(hass, a) {
@@ -364,6 +373,15 @@ function money(ctx, v) {
   }
 }
 
+/** The switch whose on and off times go with a meter: the entity itself, or the only switch of its device. */
+export function switchOf(hass, entityId) {
+  if (entityId.startsWith("switch.")) return hass.states[entityId] ? entityId : null;
+  const dev = hass.entities?.[entityId]?.device_id;
+  if (!dev) return null;
+  const list = Object.values(hass.entities).filter((e) => e.device_id === dev && e.entity_id.startsWith("switch.") && !e.entity_category && !e.hidden && hass.states[e.entity_id]);
+  return list.length === 1 ? list[0].entity_id : null;
+}
+
 /** Now, today, last 7 days, this month, and the last 24 hours as bars. */
 export function usageBlock(ctx, entityId) {
   const hass = ctx.hass;
@@ -378,16 +396,37 @@ export function usageBlock(ctx, entityId) {
   };
   root.update(hass);
   if (!power) nowRow.hidden = true;
-  if (!energy) return root;
+  // The last 24 hours in watts, and when the switch was on (#200).
+  const curves = h("div", { class: "hp-usage-curve" });
+  if (power) {
+    const unit = hass.states[power].attributes.unit_of_measurement || "W";
+    const curve = historyChart(ctx, { label: t("usage_curve"), hours: 24, unit: ` ${unit}`, digits: unit === "kW" ? 2 : 0, minSpan: unit === "kW" ? 0.01 : 10, series: [{ id: power, cls: "now", area: true, step: true }] });
+    curves.append(curve);
+    curve.load(hass);
+  }
+  const sw = switchOf(hass, entityId);
+  if (sw) {
+    const band = runBand(ctx, sw);
+    curves.append(band);
+    band.load(hass);
+  }
+  if (!energy) {
+    if (curves.childElementCount) root.append(curves);
+    return root;
+  }
   const cards = h("div", { class: "hp-usage-cards" }, h("div", { class: "hp-muted small" }, t("loading")));
   const chart = h("div", { class: "hp-usage-chart" });
-  root.append(cards, chart);
+  root.append(cards, chart, ...(curves.childElementCount ? [curves] : []));
   const price = priceOf(ctx);
   (async () => {
     const end = new Date();
-    const today = startOfDay(end);
-    const month = new Date(end.getFullYear(), end.getMonth(), 1);
-    const from = month < addDays(today, -6) ? month : addDays(today, -6);
+    // Midnights in Home Assistant's own zone, where its daily values start (#206).
+    const tz = haZone(hass);
+    const p = zoneParts(tz, end);
+    const today = zoneDate(tz, p.y, p.m, p.d);
+    const week = zoneDate(tz, p.y, p.m, p.d - 6);
+    const month = zoneDate(tz, p.y, p.m);
+    const from = month < week ? month : week;
     const hourStart = new Date(end.getTime() - 24 * 3600 * 1000);
     hourStart.setMinutes(0, 0, 0);
     // Long-term statistics come per full hour; the hour that is running comes from the 5-minute values.
@@ -400,7 +439,7 @@ export function usageBlock(ctx, entityId) {
     const sumFrom = (d) => days.filter((x) => x.start >= d).reduce((a, x) => a + x.v, 0) + (hourTop >= d ? partial : 0);
     const card = (label, kwh) => h("div", { class: "hp-usage-card" }, h("small", {}, label),
       h("b", {}, `${formatNumber(hass, kwh, kwh < 10 ? 2 : 1)} kWh`), price != null ? h("span", {}, money(ctx, kwh * price)) : null);
-    cards.replaceChildren(card(t("today"), sumFrom(today)), card(t("last_7_days"), sumFrom(addDays(today, -6))), card(t("this_month"), sumFrom(month)));
+    cards.replaceChildren(card(t("today"), sumFrom(today)), card(t("last_7_days"), sumFrom(week)), card(t("this_month"), sumFrom(month)));
     // Last 24 hours.
     const n = 24;
     const vals = new Array(n).fill(0);
@@ -410,9 +449,8 @@ export function usageBlock(ctx, entityId) {
     }
     const max = Math.max(0.0001, ...vals);
     const svg = h("div", { class: "hp-usage-bars" }, vals.map((v) => h("i", { style: { height: `${Math.max((v / max) * 100, 1)}%` } })));
-    const label = (d) => `${String(d.getHours()).padStart(2, "0")}:00`;
     chart.replaceChildren(h("div", { class: "hp-usage-chart-head" }, h("small", {}, t("last_24_hours")), h("small", {}, `max ${formatNumber(hass, max, 2)} kWh/h`)), svg,
-      h("div", { class: "hp-usage-axis" }, h("small", {}, label(hourStart)), h("small", {}, t("now"))));
+      h("div", { class: "hp-usage-axis" }, h("small", {}, formatTime(hass, hourStart)), h("small", {}, t("now"))));
   })().catch(() => cards.replaceChildren(h("div", { class: "hp-muted small" }, t("no_data"))));
   return root;
 }

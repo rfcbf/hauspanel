@@ -16,6 +16,7 @@ export const LIGHT_BACKGROUNDS = {
   forest: "radial-gradient(120% 90% at 30% 20%, #f2f7f1, #dde8dd)",
   aurora: "radial-gradient(120% 90% at 30% 20%, #eef8f5, #dde4ef)",
   graphite: "radial-gradient(120% 90% at 30% 20%, #f6f5f4, #e5e3e1)",
+  black: "radial-gradient(120% 90% at 30% 20%, #f6f5f4, #e5e3e1)",
 };
 
 export const THEMES = ["dark", "light", "auto"];
@@ -64,6 +65,49 @@ export function litVars({ cardColor, light = false, glow = false, cardColors = {
  * turn into a request to somewhere else.
  */
 export const bgImageUrl = (id) => (/^[0-9a-f]{32}$/i.test(String(id || "")) ? `/api/image/serve/${id}/original` : null);
+
+/** Puts a picture into Home Assistant (its own image upload) and gives back the id; throws when that fails. */
+export async function uploadPicture(hass, file) {
+  const body = new FormData();
+  body.append("file", file);
+  const res = await hass.fetchWithAuth("/api/image/upload", { method: "POST", body });
+  const img = res.ok ? await res.json() : null;
+  if (!img?.id) throw new Error("upload");
+  return img.id;
+}
+
+/** Takes an uploaded picture out of Home Assistant again; refused (no admin) is fine too. */
+export function forgetPicture(hass, id) {
+  if (bgImageUrl(id)) Promise.resolve(hass.callWS({ type: "image/delete", image_id: id })).catch(() => {});
+}
+
+export const TILE_DIM_MAX = 70;
+
+/** The picture of a tile (#209) from the setting tilePics: { id, fit, dim } with sane values, or null. */
+export function tilePicOf(s, key) {
+  const p = s?.tilePics?.[key];
+  if (!p || !bgImageUrl(p.id)) return null;
+  const dim = Number.isFinite(p.dim) ? Math.min(TILE_DIM_MAX, Math.max(0, p.dim)) : 35;
+  return { id: p.id, fit: p.fit === "contain" ? "contain" : "cover", dim };
+}
+
+/** Its style: the 512 px picture, darkened, a little more at the bottom where the name stands. */
+export function tilePicStyle(pic) {
+  const d = pic.dim / 100;
+  const low = Math.min(0.85, d + 0.25).toFixed(2);
+  return {
+    backgroundImage: `linear-gradient(180deg, rgba(0,0,0,${d.toFixed(2)}), rgba(0,0,0,${low})), url("/api/image/serve/${pic.id}/512x512")`,
+    backgroundSize: `100% 100%, ${pic.fit}`,
+  };
+}
+
+/** Writes a tile's picture into the settings; null takes it away. */
+export function setTilePic(s, key, pic) {
+  const all = { ...(s.tilePics || {}) };
+  if (pic) all[key] = pic;
+  else delete all[key];
+  s.tilePics = Object.keys(all).length ? all : null;
+}
 
 /**
  * The background of the panel: a picture of your own with a shade over it, or the gradient that was

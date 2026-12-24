@@ -73,3 +73,14 @@ test("A261: the core OctoPrint integration by its fixed English names; a Bambu p
   assert.equal(pb.pause, "button.x1c_pause");
   assert.equal(printerText(bambu, pb), "15 %");
 });
+
+test("A279: the printed file shows without its ending (#185)", async () => {
+  const { jobName } = await import(LIB + "printer.js");
+  assert.equal(jobName("Lamp shade.gcode"), "Lamp shade");
+  assert.equal(jobName("Lamp.GCODE"), "Lamp");
+  assert.equal(jobName("plate.gcode.3mf"), "plate");
+  assert.equal(jobName("x.bgcode"), "x");
+  assert.equal(jobName("Bracket v2.1"), "Bracket v2.1", "a dot in the middle stays");
+  assert.equal(jobName("Bracket v2.1.gco"), "Bracket v2.1");
+  assert.equal(jobName(undefined), undefined);
+});

@@ -164,3 +164,23 @@ test("Paket Tracker: Only mine shows your own parcels and the ones for everybody
   const plain = fakeHass({ states: { "sensor.dhl_incoming_parcels": { state: "1", attributes: { parcels: [p("DHL", "1", "in_transit", null)] } } } });
   assert.equal(parcelsHaveOwners(plain), false);
 });
+
+// --- A parcel that comes today: edge and blink on the chip (parcelMark) ----------------------------
+test("a parcel comes today when its planned day is today or it is out for delivery", async () => {
+  const { comesToday } = await import(LIB + "parcels.js");
+  const now = new Date(2026, 11, 16, 9, 0);
+  const at = (d, h) => new Date(2026, 11, d, h).toISOString();
+  assert.equal(comesToday({ status: "in_transit", planned_from: at(16, 14), planned_to: at(16, 16) }, now), true);
+  assert.equal(comesToday({ status: "in_transit", planned_to: at(16, 18) }, now), true, "only an end of the window");
+  assert.equal(comesToday({ status: "in_transit", planned_from: at(17, 10) }, now), false, "tomorrow");
+  assert.equal(comesToday({ status: "in_transit", planned_from: at(15, 10) }, now), false, "yesterday's window, still on its way");
+  assert.equal(comesToday({ status: "out_for_delivery" }, now), true, "out for delivery without a date");
+  assert.equal(comesToday({ status: "registered" }, now), false, "no date at all");
+  assert.equal(comesToday({ status: "in_transit", planned_from: "nonsense" }, now), false);
+  assert.equal(comesToday(null, now), false);
+});
+
+test("parcelMark belongs to the house, like the waste chip's mark", async () => {
+  const { HOUSE_KEYS } = await import(LIB + "store.js");
+  assert.ok(HOUSE_KEYS.includes("parcelMark"));
+});

@@ -170,8 +170,11 @@ export function maintenanceItems(ctx, hass, now = Date.now()) {
   return { batteries, offline, silent, consumables, count: batteries.length + offline.length + silent.length + consumables.length };
 }
 
-/** Sensors that report on their own every few minutes to hours: silent for two days means something is wrong. */
-const CHATTY = new Set(["temperature", "humidity", "battery", "illuminance", "pressure", "carbon_dioxide", "voltage"]);
+/**
+ * Sensors that report on their own every few minutes to hours: silent for two days means something is wrong.
+ * No battery here: its level often stays the same for days (#211).
+ */
+const CHATTY = new Set(["temperature", "humidity", "illuminance", "pressure", "carbon_dioxide", "voltage"]);
 export const SILENT_HOURS = 48;
 /** Filters, brushes, mops, dust bags, water filters, toner and ink. */
 // "ink" and "mop" only as words of their own ("printer_ink_black", "Mop"), so Starlink or a moped are no consumable (#89).

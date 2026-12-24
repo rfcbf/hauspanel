@@ -3,6 +3,7 @@
 // or the favourites a link is the key "lnk:<id>".
 import { h, icon } from "./util.js";
 import { t } from "./i18n.js";
+import { dressTile } from "./tilepic.js";
 
 export const LINK_PREFIX = "lnk:";
 export const isLinkKey = (k) => typeof k === "string" && k.startsWith(LINK_PREFIX);
@@ -66,6 +67,7 @@ export function linkTile(ctx, key, { container, variant = "tile" } = {}) {
   minus.addEventListener("pointerdown", (e) => e.stopPropagation());
   minus.addEventListener("click", (e) => { e.stopPropagation(); ctx.hideItem(container, key); });
   el.append(minus);
+  if (!row) dressTile(ctx, el, key, l?.name || t("link"));
   el.addEventListener("click", () => { if (!ctx.editing) openLink(linkOf(ctx.settings.s, key)); });
   el.addEventListener("keydown", (e) => { if (e.key === "Enter" && !ctx.editing) openLink(linkOf(ctx.settings.s, key)); });
   el.update = () => {};

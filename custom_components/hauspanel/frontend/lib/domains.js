@@ -4,6 +4,7 @@ import { h, icon, domainOf, supports, slider, clamp, kelvinCss, isUnavailable, f
 import { isOn } from "./model.js";
 import { t } from "./i18n.js";
 import { positionChips } from "./shades.js";
+import { waterControls, waterText } from "./waterheater.js";
 
 const COVER = { OPEN: 1, CLOSE: 2, SET_POSITION: 4, STOP: 8, OPEN_TILT: 16, CLOSE_TILT: 32, STOP_TILT: 64, SET_TILT_POSITION: 128 };
 
@@ -152,6 +153,7 @@ export function stateText(hass, st) {
     const target = a.temperature != null ? (cur ? `→ ${formatNumber(hass, a.temperature)}°` : t("target_temp", { v: formatNumber(hass, a.temperature) })) : "";
     return [cur, target].filter(Boolean).join(" ") || hass.formatEntityState(st);
   }
+  if (d === "water_heater") return waterText(hass, st);
   if (d === "fan" && st.state === "on" && a.percentage != null) return `${a.percentage} %`;
   if (d === "media_player" && (st.state === "playing" || st.state === "paused") && a.media_title)
     return [a.media_title, a.media_artist].filter(Boolean).join(" · ");
@@ -337,7 +339,7 @@ export function hasControls(st) {
   if (d === "light") return (st.attributes.supported_color_modes || []).some((m) => m !== "onoff");
   if (d === "cover") return supports(st, COVER.SET_POSITION) || supports(st, COVER.OPEN);
   if (d === "fan") return supports(st, FAN.SET_SPEED) || supports(st, FAN.OSCILLATE);
-  if (d === "climate") return true;
+  if (d === "climate" || d === "water_heater") return true;
   if (d === "media_player") return true;
   return false;
 }
@@ -370,6 +372,13 @@ export function buildControls(ctx, entityId, mode = "card") {
   root.update = (st) => updaters.forEach((u) => u(st));
   root.addEventListener("pointerdown", (e) => e.stopPropagation());
   root.addEventListener("click", (e) => e.stopPropagation());
+
+  if (d === "water_heater") {
+    const w = waterControls(ctx, entityId);
+    root.append(w);
+    updaters.push((st) => w.update(st));
+    return root;
+  }
 
   if (mode === "sheet" && SHEET_POWER.has(d)) {
     const label = h("span", {});

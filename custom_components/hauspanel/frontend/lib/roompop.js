@@ -14,10 +14,12 @@ import { t } from "./i18n.js";
 import { airLimits } from "./notices.js";
 import { num, fmt, svgEl, since } from "./popkit.js";
 import { openGate, isGate } from "./gate.js";
+import { WIFI_KEY, wifiCard, wifiInfo } from "./wifi.js";
 import { deviceKeyTile, deviceKeyInfo, roomItems, machineParts } from "./layouts.js";
 import { createTile, editToggle, editChip, canTapSwitch } from "./tile.js";
 import { withTimer, withSince, groupTimerText } from "./timers.js";
 import { switchLights } from "./switching.js";
+import { waterCard } from "./waterheater.js";
 import { windowsOf, windowState, windowAjar, windowIcon } from "./windows.js";
 import { roomPowerIds, roomPowerWith, roomPowerCandidates, roomPowerText, roomEnergyIds, roomTodayKwh, powerDeviceOf, energyCandidates, energyForPower } from "./powerdevice.js";
 
@@ -65,7 +67,7 @@ export function openRoomPopup(ctx, areaId) {
   // A part added to the room by hand (one outlet of a machine's power strip) stays.
   const parts = machineParts(ctx);
   const added = new Set(ctx.settings.cont(`room:${areaId}`).added || []);
-  const arranged = ctx.settings.arrange(`room:${areaId}`, roomItems(ctx, area), (k) => !!hass.states[k] || /^(app|prn|car|pol|bel|hpu|net|bby|wbx):/.test(k)).items.filter((k) => !parts.has(k) || added.has(k));
+  const arranged = ctx.settings.arrange(`room:${areaId}`, roomItems(ctx, area), (k) => !!hass.states[k] || /^(app|prn|car|pol|bel|hpu|net|bby|wbx):|^card:wifi$/.test(k)).items.filter((k) => !parts.has(k) || added.has(k));
   const tiles = arranged.filter((id) => hass.states[id]);
   // The light, shade and switch groups of the popup take every device once: a group helper added by hand
   // stands for one device, but not while its own members are in the room. A group next to its members is
@@ -253,20 +255,28 @@ export function openRoomPopup(ctx, areaId) {
     return { el, icEl, val, qIc };
   };
   body.append(ctlGrid);
+  // Water heaters (#205): a card of their own like a thermostat, not a plain switch.
+  const boilers = tiles.filter((id) => domainOf(id) === "water_heater");
+  for (const id of boilers) {
+    const el = waterCard(ctx, id, name(id));
+    body.append(el);
+    updaters.push((hs) => el.update(hs));
+  }
   // Devices (printer, washer, car …) and power sensors shown as a device (#44) share one two-column
   // grid: "On · 2 kW · for 35 min", a tap opens the device popup.
   //
   // One loop over the stored order, not two. In two loops the machines came first and the power
   // devices after them, whatever order they had been dragged into, so swapping the oven and the
   // fridge left the dishwasher standing where it was (#44).
-  const isSpecial = (k) => /^(app|prn|car|pol|bel|hpu|net|bby|wbx):/.test(k);
+  const isSpecial = (k) => /^(app|prn|car|pol|bel|hpu|net|bby|wbx):|^card:wifi$/.test(k);
   const powerDevs = new Set(tiles.filter((id) => powerDeviceOf(ctx, id)));
   const devGrid = h("div", { class: "hp-rp-devgrid" });
   for (const key of arranged) {
     const special = isSpecial(key);
     if (!special && !powerDevs.has(key)) continue;
-    const el = special
-      ? deviceKeyTile(ctx, key, { container: `room:${areaId}`, variant: "tile" })
+    if (key === WIFI_KEY && !wifiInfo(ctx.hass, ctx.settings.s.guestWifi)) continue;
+    const el = key === WIFI_KEY ? wifiCard(ctx)
+      : special ? deviceKeyTile(ctx, key, { container: `room:${areaId}`, variant: "tile" })
       : createTile(ctx, key, { size: 1, areaName: area.name, variant: "tile", container: `room:${areaId}` });
     devGrid.append(el);
     updaters.push((hs) => el.update?.(hs));
@@ -439,7 +449,7 @@ export function openRoomPopup(ctx, areaId) {
   }
 
   // ---- everything else the room page shows (vacuum, valves, locks, sensors …) as its normal tiles
-  const known = new Set([...lights, ...lightGroups, ...shades, ...covers, ...switches, ...locks, ...players, ...powerDevs, ...(climate ? [climate] : [])]);
+  const known = new Set([...lights, ...lightGroups, ...shades, ...covers, ...switches, ...locks, ...players, ...powerDevs, ...boilers, ...(climate ? [climate] : [])]);
   // The room's own temperature is already the big number on top.
   const rest = tiles.filter((id) => !known.has(id) && domainOf(id) !== "climate" && id !== area.temperature);
   if (rest.length) {
@@ -718,7 +728,7 @@ function openRoomEdit(ctx, areaId, cats, onDone) {
   const hass = ctx.hass;
   const area = ctx.model.areaById.get(areaId);
   const C = `room:${areaId}`;
-  const SPECIAL = /^(app|prn|car|pol|bel|hpu|net|bby|wbx):/;
+  const SPECIAL = /^(app|prn|car|pol|bel|hpu|net|bby|wbx):|^card:wifi$/;
   let changed = false;
   const sheet = openSheet(ctx, { title: t("rp_customise"), subtitle: area.name, cls: "qsheet ov-room-edit", onClose: () => { if (changed) onDone(); } });
   const list = h("div", { class: "hp-qlist" });
@@ -777,6 +787,7 @@ function openRoomEdit(ctx, areaId, cats, onDone) {
   if (presRows.length > 1) eyeList(presBox, `room:${areaId}:pres`, presRows);
 
   const label = (key) => {
+    if (key === WIFI_KEY) return { ic: "mdi:wifi", name: t("wifi_guest"), sub: ctx.settings.s.guestWifi?.ssid || "" };
     if (SPECIAL.test(key)) {
       const i = deviceKeyInfo(ctx, key);
       return { ic: i.icon, name: i.name, sub: i.sub || "" };
@@ -802,6 +813,8 @@ function openRoomEdit(ctx, areaId, cats, onDone) {
       const kind = shown ? editToggle(ctx, key) : null;
       const again = () => { changed = true; setTimeout(draw, 50); };
       const chip = kind ? editChip(ctx, key, kind, area.name, again) : null;
+      // Whether the room's light button switches this lamp on too (#198).
+      const onC = shown && kind === "count" ? editChip(ctx, key, "allon", area.name, again) : null;
       // "Tap switches" is a choice of its own, so it sits next to that chip rather than replacing it (#97).
       const tapC = shown && canTapSwitch(ctx, key) ? editChip(ctx, key, "tap", area.name, again) : null;
       // And whether it asks before switching (#115).
@@ -811,7 +824,7 @@ function openRoomEdit(ctx, areaId, cats, onDone) {
         h("span", { class: "hp-qrow-ic" }, icon(l.ic)),
         // The chips go on a line of their own below the name, so the name keeps the width (A241, #165).
         h("div", { class: "hp-qrow-text" }, h("b", { title: l.name }, l.name), h("small", {}, l.sub),
-          chip || tapC || askC ? h("div", { class: "hp-qrow-chips" }, chip, tapC, askC) : null), eye);
+          chip || tapC || askC ? h("div", { class: "hp-qrow-chips" }, chip, onC, tapC, askC) : null), eye);
     };
     const visible = items.filter((k) => !parts.has(k) && !k.startsWith("sep:"));
     const shownBox = h("div", { class: "hp-qlist-sort editing" }, ...visible.map((k) => row(k, true)));

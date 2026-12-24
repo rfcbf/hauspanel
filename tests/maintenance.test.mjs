@@ -97,3 +97,15 @@ test("maintenance rows take the room from the device when the sensor has none (#
   ctx.model = { areaById: new Map([["kitchen", { name: "Kitchen" }]]), areaOf: { "sensor.smoke_battery": "kitchen" } };
   assert.equal(roomOf(ctx, "sensor.smoke_battery"), "Kitchen");
 });
+
+test("A299: a battery level that stays the same for days is not silent, a temperature is (#211)", () => {
+  const old = new Date(NOW - 72 * 3600e3).toISOString();
+  const s = (dc, dev) => ({ state: "80", attributes: { device_class: dc, unit_of_measurement: "%" }, last_updated: old, last_changed: old });
+  const hass = fakeHass({
+    devices: { a: { id: "a", name: "Remote" }, b: { id: "b", name: "Sensor" } },
+    entities: { "sensor.remote_battery": { device_id: "a" }, "sensor.b_battery": { device_id: "b" }, "sensor.b_temperature": { device_id: "b" } },
+    states: { "sensor.remote_battery": s("battery"), "sensor.b_battery": s("battery"), "sensor.b_temperature": s("temperature") },
+  });
+  const { silent } = quietAndWorn(hass, { now: NOW });
+  assert.deepEqual(silent.map((x) => x.dev), ["b"], "the device with both once, the battery alone not at all");
+});

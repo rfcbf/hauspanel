@@ -286,7 +286,7 @@ export function recentMotions(ctx, camIds, { limit = 6 } = {}) {
           wait = h("span", { class: "hp-vis-wait" }, icon("mdi:loading", "hp-keep-anim"));
           big.classList.add("loading");
           // The recording of the event's span, signed in (A263), loaded in full and played from memory as before.
-          ctx.hass.fetchWithAuth(fp.clip).then((r) => (r.ok ? r.blob() : Promise.reject(r.status))).then((b) => {
+          whenReady().then(() => ctx.hass.fetchWithAuth(fp.clip)).then((r) => (r.ok ? r.blob() : Promise.reject(r.status))).then((b) => {
             if (!media.isConnected) return;
             stop();
             blobUrl = URL.createObjectURL(b.type ? b : new Blob([b], { type: "video/mp4" }));

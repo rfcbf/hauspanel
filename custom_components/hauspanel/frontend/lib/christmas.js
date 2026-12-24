@@ -1,6 +1,7 @@
 // Christmas: fairy lights, plugs and blowers in one popup, sorted into outside, inside and the rest.
 // The devices come from a Home Assistant label, from their names, or are added by hand (Settings → Home).
-// The Home chip shows from the first Advent to 7 January (changeable), and outside that only while one of them is on.
+// The Home chip shows from the first Advent to 7 January (changeable, or while a switch of your own is on), and outside
+// that only while one of them is on.
 import { h, icon, domainOf, bindTapHold, entityName, formatTime, formatNumber, formatDate, isUnavailable } from "./util.js";
 import { isOn, isOutdoorRoom, OUTSIDE } from "./model.js";
 import { tapAction } from "./domains.js";
@@ -108,8 +109,29 @@ export function seasonEnd(year, prefs = {}) {
   return end < start ? new Date(year + 1, e[0], e[1]) : end;
 }
 
-/** Christmas time: from the first Advent (or a set start) to 7 January (or a set end), both days included. */
-export function xmasSeason(now = new Date(), prefs = {}) {
+/**
+ * What may say when Christmas time is: switches, helpers, automations, schedules, binary sensors and calendars.
+ * An automation counts while it is enabled, so the one that switches the lights on can say when Christmas time is.
+ */
+export const XMAS_SEASON_DOMAINS = ["input_boolean", "switch", "automation", "schedule", "binary_sensor", "calendar"];
+
+/** Whether that switch says "Christmas time". Plain "on": isOn() knows no automations, schedules or calendars. */
+export const seasonSwitchOn = (st) => st?.state === "on";
+
+/** The switch that says when Christmas time is ("Starts: Switch" in the settings), if one is set and still there. */
+export function seasonEntity(hass, prefs = {}) {
+  const id = prefs.entity;
+  const st = id ? hass?.states?.[id] : null;
+  return st && !isUnavailable(st) ? id : null;
+}
+
+/**
+ * Christmas time: from the first Advent (or a set start) to 7 January (or a set end), both days included.
+ * With a switch set it is Christmas time while that switch is on; while it is gone or unavailable the dates count.
+ */
+export function xmasSeason(now = new Date(), prefs = {}, hass = null) {
+  const sw = seasonEntity(hass, prefs);
+  if (sw) return seasonSwitchOn(hass.states[sw]);
   const d = day(now);
   const y = d.getFullYear();
   return [y - 1, y].some((sy) => d >= seasonStart(sy, prefs) && d <= seasonEnd(sy, prefs));
@@ -163,7 +185,7 @@ export function watts(st) {
  * says how to add them), otherwise only while one of them is on.
  */
 export function xmasChipShown(hass, ids, now = new Date(), prefs = {}) {
-  return xmasSeason(now, prefs) || ids.some((id) => isOn(hass.states[id]));
+  return xmasSeason(now, prefs, hass) || ids.some((id) => isOn(hass.states[id]));
 }
 
 /** When the welcome window may come: from 1 November to 7 January, so nobody gets a Christmas window in July. */

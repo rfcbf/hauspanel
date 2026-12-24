@@ -3,6 +3,7 @@ import { h, icon, sameDay, startOfDay, addDays, formatTime, formatDate, firstWee
 import { openSheet } from "./dialogs.js";
 import { btn, twoTap } from "./popkit.js";
 import { t } from "./i18n.js";
+import { whenReady } from "./conn.js";
 
 export const CAL_COLORS = ["#ffb547", "#5ac8fa", "#ff6b8b", "#7bd88f", "#b48cff", "#ff8f4d", "#4dd4c6", "#f5d547"];
 
@@ -117,6 +118,7 @@ export class Agenda {
   }
 
   async fetchEvents(start, end, cals = this.calendars()) {
+    await whenReady(); // a token sent too early after a break counts as a failed login (A273)
     const hass = this.ctx.hass;
     const out = [];
     await Promise.all(
@@ -141,6 +143,11 @@ export class Agenda {
   }
 
   async refresh() {
+    // While HA is away every change asks again; one of them waits for the connection, what is shown stays.
+    if (this._waiting) return;
+    this._waiting = true;
+    await whenReady();
+    this._waiting = false;
     const today = startOfDay(new Date());
     const [events, items] = await Promise.all([this.fetchEvents(today, addDays(today, 14)), this.fetchItems(), this.loadColors()]);
     this.events = events;

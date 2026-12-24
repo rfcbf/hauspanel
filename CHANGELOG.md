@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.42.0
+
+- **Christmas** (*Settings → Home → Christmas*): Christmas time can follow a switch, helper or automation of your own instead of the dates. Thanks to @TanteFinn.
+- **Calendar, waste and meal plan**: after Home Assistant was briefly unreachable, HausPanel waits for the connection to be back before loading them again, so no failed logins are counted.
+- **Touch screens**: a tap that opens a popup no longer also taps what appears under your finger, like the edit button or a device in the room popup.
+- **Modes** (*Settings → Home → Status chips*): date and time helpers can be picked under *Add devices*, so they can actually be added as modes.
+- **Light mode**: dropdowns in the settings, the maps in the person popup, the stage behind the car and the robot vacuum's floor are light too.
+- **Waste chip**: tap a bin in the popup once it is out and the chip lets it go, or let a kind of bin follow a helper, switch or contact of your own (*Settings → Home → Status chips*). Thanks to @ThiFlow.
+- **Parcel chip** (*Settings → Home → Status chips*): an edge, and a slow blink if you like, while a parcel comes today. Thanks to @ThiFlow.
+- **Robot vacuum popup**: robots connected over Matter get their clean mode as chips, whatever the brand. Thanks to @ThiFlow.
+- **Printer popup**: the file being printed shows without its ending like .gcode.
+- **Maintenance popup**: battery sensors no longer show under *No news for days* just because their level hasn't changed; low batteries and devices that can't be reached are still listed.
+- **Fuel chip** (*Settings → Home → Status chips*): with one fuel the chip can show just the cheapest price, without the station.
+- **Black background** (*Settings → Look → Background*): plain black next to Charcoal, for screens that should stay dark.
+- **Biggest consumers** on the energy page: tap a device to open its popup.
+- **Light popup**: the lamp icon and the brightness bar take the lamp's colour while it's on, like the lamp list in the room popup.
+- **Household appliances**: washers, dryers and dishwashers from the Miele integration show up in the chip and the popup, with program and time left.
+- **Energy page**: week, month and year go by Home Assistant's time zone, so they no longer show 0 on a phone set to another time zone.
+- **Power curve** in the popup of a plug or a metered device: the last 24 hours in watts, tap the curve for the value and the time, with the on and off times of the switch below.
+- **Notices**: a helper set to show only opens without the switch and the timers, and shows no tick in its group either.
+- **Room light button**: a lamp can be left out when the button switches on (*Room popup → Customise*); switching off and the count still take every lamp.
+- **Motion chip** (*Settings → Home → Status chips*): shows in how many rooms someone is right now; a tap lists the rooms and how long each has been quiet.
+- **Favourites in the sidebar** (*Settings → Layout & tiles → Sidebar*): a list of your own in the Panel layout for lights, scenes, scripts or any other device, also with All rooms on Home.
+- **Car popup**: Tesla through the Tesla Fleet integration, with charge level, range, charging, charge limit, cable, climate, lock and location.
+- **Car popup**: tiles a car has no data for, like doors and windows or service, are left out and today's and this month's distance take their place; the range shows its label instead of the same number twice.
+- **Media page** (*Settings → Rooms & devices → Speakers & TVs*): tiles and the player chips show the room, and the players can be grouped by room.
+- **Water heaters** in the room popup: their own card like a thermostat, with the water temperature, the target and the mode, instead of a plain switch.
+- **Own settings** (*Settings → System*): a screen that comes back after a while keeps your own settings, like your background picture, instead of briefly showing the shared ones.
+- **Player popup**: open a playlist or album from Music Assistant and pick a single song, to play now or next.
+- **Tile pictures**: device and link tiles can get a picture of their own in edit mode, filling the tile or shown whole, darkened so the name stays readable.
+- **Guest Wi-Fi card** (*edit mode → Add → Cards*): shows a QR code for your guest network, built from the network name and a helper with the password, so it follows a password that changes; a tap shows the code large with name and password.
+- **Robot map** (*Settings → Rooms & devices → Robot vacuums*): the vacuum popup shows the robot's map instead of the drawn floor, taken from an image or camera of the same device or picked by hand.
+- **Assist button** (*Settings → Home → Header*): opens Home Assistant's Assist from the header.
+
 ## 1.41.0
 
 - **Light popup** (*Light chip*): three small numbers on top instead of the big ring, the filter and *All off* in one bar, and every room with its lamps as chips: a tap switches a lamp, holding it opens its details, a tap on the room's name shows its lamps with a dimmer each. Two columns where there is room.

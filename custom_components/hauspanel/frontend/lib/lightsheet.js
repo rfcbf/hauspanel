@@ -37,6 +37,8 @@ export function lightBody(body) {
     // Deep black shadows under a sheet are soft on a light ground; black over a picture stays.
     .replace(/(box-shadow\s*:[^;]*?)rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*([\d.]+)\s*\)/g, (_, pre, a) => `${pre}rgba(70,50,62,${round(Number(a) * 0.5)})`)
     .replace(/(background(?:-color)?\s*:\s*)#1e1a1f\b/gi, "$1#fcf9fa")
+    // The entries of a dropdown, which the browser draws itself (A276).
+    .replace(/(background\s*:\s*)#2a2228\b/gi, "$1#fcf9fa")
     .replace(/rgba\(\s*20\s*,\s*10\s*,\s*18\s*,\s*([\d.]+)\s*\)/g, (_, a) => `rgba(70,50,62,${round(Number(a) * 0.5)})`);
   if (out === body) return null;
   // Only the declarations that changed, so nothing else of the rule is repeated.

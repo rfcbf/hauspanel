@@ -18,12 +18,15 @@ export const KNOWN_INTEGRATIONS = [
   ["immich", "Immich", "media", null],
   ["waste_collection_schedule", "Waste Collection Schedule", "household", "mampfes/hacs_waste_collection_schedule"],
   ["homeconnect_ws", "Home Connect Direct", "household", "Asmir1975/homeconnect_direct"],
+  ["miele", "Miele", "household", null],
   ["octoprint", "OctoPrint", "household", null],
   ["volkswagen_connect", "Volkswagen Connect", "car", "rafaelhutter/ha-volkswagen-connect"],
   ["stellantis_vehicles", "Stellantis Vehicles", "car", "andreadegiovine/homeassistant-stellantis-vehicles"],
   ["kia_uvo", "Kia Uvo / Hyundai Bluelink", "car", "Hyundai-Kia-Connect/kia_uvo"],
   ["toyota", "Toyota EU community integration", "car", "pytoyoda/ha_toyota"],
   ["skoda", "Škoda", "car", null],
+  ["tesla_fleet", "Tesla Fleet", "car", null],
+  ["teslemetry", "Teslemetry", "car", null],
 ];
 
 export const INTG_AREAS = ["energy", "security", "media", "household", "car"];

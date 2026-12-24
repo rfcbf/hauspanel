@@ -617,3 +617,62 @@ test("A246: the same entities from another platform are not read by translation_
   assert.equal(s.cable, "binary_sensor.enyaq_ladekabel");
   assert.deepEqual(carDevices(hass), [], "without a battery or fuel level it is no car");
 });
+
+// A282 (#194): a Tesla from tesla_fleet (and teslemetry, same keys), ids in German, keys from their source.
+const teslaHouse = (platform = "tesla_fleet") => {
+  const ents = {
+    "lock.modell_ladeanschluss": ["charge_state_charge_port_latch", { state: "locked", attributes: {} }],
+    "lock.modell_verriegelung": ["vehicle_state_locked", { state: "unlocked", attributes: {} }],
+    "device_tracker.modell_a_route": ["route", { state: "not_home", attributes: {} }],
+    "device_tracker.modell_standort": ["location", { state: "home", attributes: {} }],
+    "climate.modell_a_ueberhitzung": ["climate_state_cabin_overheat_protection", { state: "off", attributes: {} }],
+    "climate.modell_klima": ["driver_temp", { state: "off", attributes: {} }],
+    "sensor.modell_batteriestand": ["charge_state_battery_level", pct(64)],
+    "sensor.modell_akkureichweite": ["charge_state_battery_range", km(310)],
+    "sensor.modell_laden": ["charge_state_charging_state", { state: "charging", attributes: {} }],
+    "sensor.modell_ladegeraet": ["charge_state_charger_power", { state: "11", attributes: {} }],
+    "sensor.modell_voll_um": ["charge_state_minutes_to_full_charge", { state: "unknown", attributes: { device_class: "timestamp" } }],
+    "number.modell_ladegrenze": ["charge_state_charge_limit_soc", { state: "80", attributes: {} }],
+    "binary_sensor.modell_ladekabel": ["charge_state_conn_charge_cable", bin("on", "connectivity")],
+    "sensor.modell_kilometer": ["vehicle_state_odometer", km(23456)],
+    "sensor.modell_innen": ["climate_state_inside_temp", { state: "21", attributes: {} }],
+    "sensor.modell_aussen": ["climate_state_outside_temp", { state: "4", attributes: {} }],
+    "binary_sensor.modell_tuer": ["vehicle_state_df", bin("on", "door")],
+    "cover.modell_heck": ["vehicle_state_rt", { state: "open", attributes: { device_class: "door" } }],
+  };
+  return fakeHass({
+    devices: { car: { name: "Model" } },
+    entities: Object.fromEntries(Object.entries(ents).map(([id, [key]]) => [id, { device_id: "car", platform, translation_key: key, entity_id: id, entity_category: id.startsWith("binary_sensor") ? "diagnostic" : null }])),
+    states: Object.fromEntries(Object.entries(ents).map(([id, [, st]]) => [id, st])),
+  });
+};
+
+test("A282: a Tesla is a car by its keys; the charge port's lock and the trip never stand in for the car's (#194)", async () => {
+  const { carTiles } = await import(LIB + "car.js");
+  for (const p of ["tesla_fleet", "teslemetry"]) {
+    const hass = teslaHouse(p);
+    assert.deepEqual(carDevices(hass), ["car"]);
+    const s = carSlots(hass, "car");
+    assert.deepEqual([s.battery, s.range, s.lock, s.climate, s.tracker, s.chargeLimit, s.cable, s.mileage, s.inside, s.outside],
+      ["sensor.modell_batteriestand", "sensor.modell_akkureichweite", "lock.modell_verriegelung", "climate.modell_klima", "device_tracker.modell_standort",
+        "number.modell_ladegrenze", "binary_sensor.modell_ladekabel", "sensor.modell_kilometer", "sensor.modell_innen", "sensor.modell_aussen"]);
+    assert.equal(carCharging(hass, s), true);
+    assert.equal(cableIn(hass, s.cable), true);
+    assert.deepEqual(carOpenings(hass, "car").open.sort(), ["car_door", "car_trunk"]);
+    assert.deepEqual(carTiles(hass, "car", s), ["lock", "open", "km"]);
+    delete hass.entities["lock.modell_verriegelung"];
+    assert.equal(carSlots(hass, "car").lock, undefined, "no lock rather than the charge port's");
+  }
+});
+
+test("A284: car tiles only with data, the distances take the free places (#157, #148)", async () => {
+  const { carTiles } = await import(LIB + "car.js");
+  const states = Object.fromEntries(["a", "b", "c", "d"].map((k) => [`sensor.${k}`, km(1)]));
+  const hass = fakeHass({ states, entities: {}, devices: {} });
+  const s = { mileage: "sensor.a", distToday: "sensor.b", distMonth: "sensor.c" };
+  assert.deepEqual(carTiles(hass, "x", s), ["lock", "km", "distToday", "distMonth"]);
+  assert.deepEqual(carTiles(hass, "x", { ...s, inspDays: "sensor.d" }), ["lock", "km", "service", "distToday"]);
+  hass.states["binary_sensor.w"] = bin("off", "window");
+  hass.entities["binary_sensor.w"] = { entity_id: "binary_sensor.w", device_id: "x" };
+  assert.deepEqual(carTiles(hass, "x", { ...s, inspDays: "sensor.d" }), ["lock", "open", "km", "service"], "a car with everything as before");
+});

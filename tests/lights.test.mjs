@@ -257,3 +257,49 @@ test("Light overview (variant C, 14.12.): lamps on, rooms with a lamp on, averag
   assert.deepEqual(lightSummary(hass, rooms), { on: 3, rooms: 2, avg: 83 });
   assert.deepEqual(lightSummary(fakeHass({ states: {} }), rooms), { on: 0, rooms: 0, avg: 0 });
 });
+
+test("A302: a light popup takes the lamp's colour while it is on (#214)", async () => {
+  const { lampTint } = await import(LIB + "util.js");
+  assert.equal(lampTint({ state: "on", attributes: { rgb_color: [255, 0, 10] } }), "rgb(255,0,10)");
+  assert.match(lampTint({ state: "on", attributes: { hs_color: [120, 80] } }), /^hsl\(120/);
+  assert.ok(lampTint({ state: "on", attributes: { color_temp_kelvin: 2700 } }));
+  assert.equal(lampTint({ state: "off", attributes: { rgb_color: [255, 0, 10] } }), null);
+  assert.equal(lampTint({ state: "on", attributes: {} }), null, "a lamp that is only on or off keeps the accent");
+  assert.equal(lampTint(undefined), null);
+});
+
+test("A286: the room's light button leaves marked lamps out when switching on, unless all are marked (#198)", async () => {
+  const { lightsToTurnOn } = await import(LIB + "model.js");
+  const ids = ["light.a", "light.b"];
+  assert.deepEqual(lightsToTurnOn({}, ids), ids);
+  assert.deepEqual(lightsToTurnOn({ noTurnOn: { "light.b": true } }, ids), ["light.a"]);
+  assert.deepEqual(lightsToTurnOn({ noTurnOn: { "light.a": true, "light.b": true } }, ids), ids);
+  const { switchLights } = await import(LIB + "switching.js");
+  const calls = [];
+  const c = { hass: fakeHass({ states: { "light.a": "on", "light.b": "on" } }), settings: { s: { noTurnOn: { "light.b": true } } } };
+  c.hass.callService = (d, s, data) => { calls.push([s, data.entity_id]); return Promise.resolve(); };
+  const { switchMany } = await import(LIB + "switching.js");
+  assert.equal(typeof switchMany, "function");
+  switchLights(c, ids, false);
+  switchLights(c, ids, true);
+  assert.deepEqual(calls, [["turn_off", ids], ["turn_on", ["light.a"]]], "switching off takes every lamp");
+});
+
+test("A280: rooms for the Motion chip: people first, then cars and animals, then the most recently quiet (#183)", async () => {
+  const { motionList } = await import(LIB + "layouts.js");
+  const r = (name, on, since, kind) => ({ id: name, name, p: on === null ? null : { on, since, kind: on ? kind || "person" : null } });
+  const list = motionList([r("Attic", false, 10), r("Bath", null), r("Drive", true, 50, "car"), r("Hall", false, 90), r("Living", true, 5), r("Cellar", true, 7)]);
+  assert.deepEqual(list.map((x) => x.name), ["Cellar", "Living", "Drive", "Hall", "Attic"]);
+  assert.equal(list.filter((x) => x.here).length, 2, "a car is nobody in the room");
+});
+
+test("A278: the sidebar's favourites keep their own order; what is gone stays out (#192)", async () => {
+  const { sideFavIds, sideFavSwitches } = await import(LIB + "layouts.js");
+  const { Settings } = await import(LIB + "store.js");
+  const settings = new Settings(() => {});
+  settings._send = () => {};
+  settings.s = { ...settings.s, containers: { "side:favs": { order: ["scene.x", "light.b", "light.gone"], added: ["light.b", "scene.x", "light.gone", "climate.h"], hidden: [], seps: {} } } };
+  const hass = fakeHass({ states: { "light.b": "on", "scene.x": "unknown", "climate.h": "heat", "cover.g": { state: "closed", attributes: { device_class: "garage" } } } });
+  assert.deepEqual(sideFavIds(hass, settings), ["scene.x", "light.b", "climate.h"]);
+  assert.deepEqual(["light.b", "climate.h", "cover.g"].map((id) => sideFavSwitches(hass, id)), [true, false, false], "a garage door never moves on a tap");
+});

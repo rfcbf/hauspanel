@@ -161,6 +161,64 @@ export function nextPickups(list, done, now = new Date()) {
   return pickupDone(done, now) ? ahead.filter((p) => days(p) > 0) : ahead;
 }
 
+/**
+ * Bins marked as taken out by hand (house setting wasteCleared: ["2026-12-16|biotonne", …]). A tap on a bin
+ * in the popup, today's or tomorrow's, marks it; the chip leaves it out from then on, like the done time does
+ * for the whole day. Only that one pickup: the next one of the same bin counts again.
+ */
+export const pickupId = (p) => `${p.key}|${String(p.what || "").trim().toLowerCase()}`;
+/**
+ * A kind of bin can be linked to an entity of the house (house setting wasteLinks: { yellow: { entity, on } }),
+ * a helper that automations set or a contact on the bin. `on` says what "on" means: "out" (default) the bin
+ * stands outside, "due" it still has to go out. Either way only a change from the day before the pickup on
+ * counts, so a helper nobody reset since last time doesn't stand for this pickup. Linked kinds follow
+ * their entity everywhere, on every panel; the others keep the tap in the popup.
+ */
+export const WASTE_KINDS = ["rest", "bio", "paper", "yellow", "glass", "bulky", "other"];
+export const LINK_DOMAINS = ["input_boolean", "switch", "binary_sensor"];
+export const wasteLink = (links, p) => {
+  const l = links?.[p?.kind];
+  return l && typeof l.entity === "string" && LINK_DOMAINS.includes(l.entity.split(".")[0]) ? { entity: l.entity, on: l.on === "due" ? "due" : "out" } : null;
+};
+/** Whether the linked entity says this pickup's bin is out: true, false, or null when no entity speaks for it. */
+export function linkedOut(hass, links, p) {
+  const l = wasteLink(links, p);
+  const st = l && hass?.states?.[l.entity];
+  if (!st || (st.state !== "on" && st.state !== "off")) return null;
+  if ((st.state === "on") !== (l.on === "out")) return false;
+  const since = new Date(st.last_changed || 0);
+  return since >= addDays(startOfDay(p.day), -1);
+}
+/** Whether a pickup's bin is out: its linked entity if it has one, else the tap in the popup. */
+export function pickupOut(hass, links, cleared, p) {
+  const linked = linkedOut(hass, links, p);
+  if (linked !== null) return linked;
+  return (cleared || []).includes(pickupId(p));
+}
+/** The pickups whose bin is not out yet. */
+export function openPickups(list, cleared, hass = null, links = null) {
+  if (!cleared?.length && !(links && Object.keys(links).length)) return list || [];
+  return (list || []).filter((p) => !pickupOut(hass, links, cleared, p));
+}
+/** The action that marks a linked bin as out (or, with `out` false, as not out); null for a sensor, which can't be set. */
+export function linkCall(link, out) {
+  const dom = link?.entity?.split(".")[0];
+  if (dom !== "input_boolean" && dom !== "switch") return null;
+  const on = link.on === "due" ? !out : out;
+  return [dom, on ? "turn_on" : "turn_off", { entity_id: link.entity }];
+}
+/** The marks still worth keeping: today's and later ones, so the setting never grows. */
+export function keepCleared(cleared, now = new Date()) {
+  const today = dayKey(startOfDay(now));
+  return (cleared || []).filter((id) => typeof id === "string" && id.slice(0, id.indexOf("|")) >= today);
+}
+/** The marks with one pickup switched: marked if it wasn't, unmarked if it was. */
+export function toggleCleared(cleared, p, now = new Date()) {
+  const id = pickupId(p);
+  const kept = keepCleared(cleared, now);
+  return kept.includes(id) ? kept.filter((x) => x !== id) : [...kept, id];
+}
+
 /** What the chip says for one day's pickups (A243): their names, or from three on just how many; the popup lists them all. */
 export const chipWhat = (same) => ((same || []).length >= 3 ? t("waste_n", { n: same.length }) : (same || []).map((p) => p.what).join(", "));
 
@@ -195,11 +253,46 @@ export function openWaste(ctx, pickups) {
   const byDay = new Map();
   for (const p of pickups) (byDay.get(p.key) || byDay.set(p.key, []).get(p.key)).push(p);
   const list = h("div", { class: "hp-qlist hp-waste-list" });
+  const links = () => ctx.settings?.s?.wasteLinks || null;
+  // A tap shows at once; the entity's own state follows a moment later.
+  const pending = new Map();
+  const isOut = (p) => (pending.has(pickupId(p)) ? pending.get(pickupId(p)) : pickupOut(ctx.hass, links(), ctx.settings?.s?.wasteCleared, p));
+  let soonRows = 0;
   for (const [, items] of byDay) {
     const soon = Math.round((startOfDay(items[0].day) - startOfDay(new Date())) / 86400e3) <= 1;
+    if (soon) soonRows++;
+    // Today's and tomorrow's bins are buttons: a tap marks the bin as taken out, the chip lets it go.
+    const bins = items.map((p) => {
+      if (!soon || !ctx.settings?.update) return h("span", { class: "bin", style: `--bin:${p.color}` }, icon("mdi:delete-variant"));
+      const link = wasteLink(links(), p);
+      const call = link ? linkCall(link, true) : null;
+      // A bin that a sensor reports can't be ticked here: it shows what the sensor says.
+      const b = h("button", { class: "bin tap", style: `--bin:${p.color}`, "aria-label": `${p.what}: ${t("waste_out")}` });
+      if (link && !call) b.disabled = true;
+      const paint = () => {
+        const done = isOut(p);
+        b.classList.toggle("done", done);
+        b.setAttribute("aria-pressed", String(done));
+        b.title = link && !call ? t("waste_link_sensor") : done ? t("waste_out_undo") : t("waste_out");
+        b.replaceChildren(icon(done ? "mdi:check-bold" : "mdi:delete-variant"));
+      };
+      paint();
+      b.addEventListener("click", () => {
+        const done = !isOut(p);
+        if (link) {
+          pending.set(pickupId(p), done);
+          ctx.hass.callService(...linkCall(link, done)).catch(() => { pending.delete(pickupId(p)); paint(); });
+          setTimeout(() => { pending.delete(pickupId(p)); paint(); }, 4000);
+        } else ctx.settings.update((x) => { x.wasteCleared = toggleCleared(x.wasteCleared, p); });
+        paint();
+        ctx.rerender?.();
+      });
+      return b;
+    });
     list.append(h("div", { class: `hp-qrow hp-waste-row ${soon ? "soon" : ""}` },
-      h("div", { class: "hp-waste-bins" }, ...items.map((p) => h("span", { class: "bin", style: `--bin:${p.color}` }, icon("mdi:delete-variant")))),
+      h("div", { class: "hp-waste-bins" }, ...bins),
       h("div", { class: "hp-qrow-text" }, h("b", {}, items.map((p) => p.what).join(" · ")), h("small", {}, whenText(ctx.hass, items[0].day)))));
   }
   sheet.body.append(list);
+  if (soonRows && ctx.settings?.update) sheet.body.append(h("div", { class: "hp-qhint hp-waste-hint" }, icon("mdi:gesture-tap"), t("waste_out_hint")));
 }

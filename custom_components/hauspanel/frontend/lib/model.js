@@ -94,6 +94,10 @@ let hueAsLights = false;
 export function setHueGroups(on) { hueAsLights = !!on; }
 export const isHueGroup = (hass, entityId, reg) => hass.states[entityId]?.attributes?.is_hue_group === true || (reg?.platform === "hue" && !!hass.states[entityId]?.attributes?.hue_type);
 
+/** Cameras picked as a robot's map (house setting vacPick, #218): a map is no security camera. */
+let mapCams = new Set();
+export function setMapCameras(vacPick) { mapCams = new Set(Object.values(vacPick || {}).map((v) => v?.map).filter((id) => typeof id === "string" && id.startsWith("camera."))); }
+
 /** A group helper of a switchable domain (All Lights Bedroom, All Shades): one entity for several devices. */
 export function isEntityGroup(hass, entityId, reg) {
   const st = hass.states[entityId];
@@ -134,6 +138,15 @@ export function dedupeSensorGroups(hass, ids, present = new Set(ids)) {
  * Leaving home, the Good night check).
  */
 export const countedLights = (s, ids) => ids.filter((id) => !s?.uncounted?.[id]);
+
+/**
+ * The lamps a room's or floor's light button switches on (#198): the ones marked "not with the others" stay as they
+ * are, unless every lamp there is marked. Switching off always takes all of them.
+ */
+export const lightsToTurnOn = (s, ids) => {
+  const rest = ids.filter((id) => !s?.noTurnOn?.[id]);
+  return rest.length ? rest : ids;
+};
 
 /**
  * Group helpers (All Lights Bedroom, All Shades) and "all on / all off" scripts: the room
@@ -364,7 +377,9 @@ export function buildModel(hass, hide) {
     // Browser Mod: the browsers (tablets, laptops) themselves, with a "screen" light, a media player and a
     // camera per browser tab. They are no devices of the house and stay out of rooms and security.
     if (reg?.platform === "browser_mod") return;
-    if (!ADDABLE.has(domain)) return;
+    // A date or time helper has no tile and counts nowhere, but can be added by hand as a mode (A275, #191).
+    const dateHelper = domain === "input_datetime";
+    if (!ADDABLE.has(domain) && !dateHelper) return;
     if (hidden(entityId)) return;
 
     const dev = reg?.device_id ? hass.devices[reg.device_id] : undefined;
@@ -372,7 +387,7 @@ export function buildModel(hass, hide) {
     const area = (areaId && areas.get(areaId)) || model.unassigned;
 
     // A valve behind a Better Thermostat (A223): not shown or counted on its own, but it can be added by hand.
-    if (valves.has(entityId)) {
+    if (dateHelper || valves.has(entityId) || mapCams.has(entityId)) {
       model.areaOf[entityId] = area.id;
       area.extra.push(entityId);
       return;
@@ -425,7 +440,7 @@ export function buildModel(hass, hide) {
   // Entities without a registry entry (no unique_id) still count for a few domains.
   for (const id of Object.keys(hass.states)) {
     const d = domainOf(id);
-    if (d === "calendar" || d === "todo" || (ADDABLE.has(d) && d !== "sensor" && d !== "binary_sensor" && d !== "update")) consider(id, undefined);
+    if (d === "calendar" || d === "todo" || d === "input_datetime" || (ADDABLE.has(d) && d !== "sensor" && d !== "binary_sensor" && d !== "update")) consider(id, undefined);
   }
 
   linkMusicAssistant(hass, model, areas);

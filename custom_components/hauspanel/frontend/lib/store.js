@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS = {
  * the Security page shows, doorbell, baby monitor, calendars and weather … Copying "the house" from
  * another panel takes these; looks, order and the Home screen stay as they are.
  */
-export const HOUSE_KEYS = ["hide", "secAllow", "doorbell", "baby", "calendars", "calColors", "todayMax", "onNow", "onNowMax", "airLimits", "todos", "camControl", "headerPersons", "fuel", "links", "todoDone", "hueGroups", "weather", "meters", "maintIgnore", "nightCheck", "wasteDone", "wasteMark", "wasteAlways", "appliancesAlways", "homeBlocks", "poolPick", "carPick", "secSummary", "camClips", "sceneConfirm", "energyPick", "gridMerge", "notices", "modes", "modeKids", "leaveSkip", "leaveAdd", "uncounted", "tapToggle", "confirmSwitch", "windowHeat", "airHint", "hazardHint", "haNotes", "editLock", "editPin", "xmas", "plugPick", "powerDevices", "roomPower", "roomPowerEnergy", "weatherTemp", "roomClimate", "roomPics", "personMap", "personTravel", "adminRules"];
+export const HOUSE_KEYS = ["hide", "secAllow", "doorbell", "baby", "calendars", "calColors", "todayMax", "onNow", "onNowMax", "airLimits", "todos", "camControl", "headerPersons", "fuel", "links", "todoDone", "hueGroups", "weather", "meters", "maintIgnore", "nightCheck", "wasteDone", "wasteCleared", "wasteLinks", "wasteMark", "parcelMark", "wasteAlways", "appliancesAlways", "homeBlocks", "poolPick", "carPick", "secSummary", "camClips", "sceneConfirm", "energyPick", "gridMerge", "notices", "modes", "modeKids", "leaveSkip", "leaveAdd", "uncounted", "noTurnOn", "mediaByRoom", "tapToggle", "confirmSwitch", "windowHeat", "airHint", "hazardHint", "haNotes", "editLock", "editPin", "xmas", "plugPick", "powerDevices", "roomPower", "roomPowerEnergy", "weatherTemp", "roomClimate", "roomPics", "tilePics", "guestWifi", "vacPick", "personMap", "personTravel", "adminRules"];
 const houseContainer = (k) => k.startsWith("security:");
 
 /** The settings after taking `from` (another panel's) into `to`: "house" or "all". Neither is changed. */
@@ -136,6 +136,8 @@ export class Settings {
       this.personal = !!res.personal;
     } catch (e) {
       console.warn("HausPanel: could not load settings", e);
+      // Home Assistant may still be starting: ask again, or the screen stays on the built-in look (#105).
+      this._loadAgain();
     }
     this.loaded = true;
     try {
@@ -143,6 +145,8 @@ export class Settings {
         (msg) => {
           // Our own save comes back too; skip it while edits are still queued.
           if (this._pendingSave) return;
+          // Shared settings for someone with their own, or the other way round: ask what counts here (#105).
+          if (typeof msg.personal === "boolean" && msg.personal !== !!this.personal) { this._refresh(); return; }
           this.s = merge(DEFAULT_SETTINGS, msg.settings);
           this.onChange("remote");
         },
@@ -158,15 +162,25 @@ export class Settings {
     }
   }
 
+  /** Tries until the settings are there: every 3 seconds, for 5 minutes. */
+  _loadAgain(left = 100) {
+    clearTimeout(this._again);
+    if (left <= 0) return;
+    this._again = setTimeout(async () => { if (!(await this._refresh())) this._loadAgain(left - 1); }, 3000);
+    this._again?.unref?.();
+  }
+
+  /** Fetches what counts for this user now; true when it came. */
   async _refresh() {
-    if (this._pendingSave || !this.hass) return;
+    if (this._pendingSave || !this.hass) return false;
     try {
       const res = await this.hass.callWS(this._msg("hauspanel/settings/get"));
-      if (this._pendingSave) return;
+      if (this._pendingSave) return false;
       this.s = merge(DEFAULT_SETTINGS, res.settings);
       this.personal = !!res.personal;
       this.onChange("remote");
-    } catch { /* stays as it is */ }
+      return true;
+    } catch { return false; /* stays as it is */ }
   }
 
   /** Own settings for this user on this panel (on), or the ones everybody shares (off). */
@@ -178,6 +192,7 @@ export class Settings {
   }
 
   disconnect() {
+    clearTimeout(this._again);
     if (this._onReady) this.hass?.connection.removeEventListener?.("ready", this._onReady);
     this._onReady = null;
     this._unsub?.();
@@ -418,6 +433,15 @@ export class Settings {
       s.tapToggle = { ...(s.tapToggle || {}) };
       if (s.tapToggle[key]) delete s.tapToggle[key];
       else s.tapToggle[key] = true;
+    });
+  }
+
+  /** A light the room's light button leaves out when it switches on (#198). */
+  toggleNoTurnOn(key) {
+    this.update((s) => {
+      s.noTurnOn = { ...(s.noTurnOn || {}) };
+      if (s.noTurnOn[key]) delete s.noTurnOn[key];
+      else s.noTurnOn[key] = true;
     });
   }
 

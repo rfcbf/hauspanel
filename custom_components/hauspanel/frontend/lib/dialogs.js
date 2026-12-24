@@ -1,15 +1,17 @@
 // Sheets and dialogs: details, confirm, text input, add device, hidden items.
 import { KEEP_DARK } from "./lightsheet.js";
 import { linkList, linkSub, createLink } from "./links.js";
-import { h, icon, domainOf, entityName, once } from "./util.js";
+import { h, icon, domainOf, entityName, once, lampTint } from "./util.js";
 import { entityIcon, stateText, buildControls, hasControls, hasTilt, openMoreInfo, HAZARD, hazardInfo } from "./domains.js";
 import { usageBlock, meterSensors, deviceName, watts, applianceFor, applianceText } from "./usage.js";
 import { t } from "./i18n.js";
 import { MEALS_KEY, mealCalendars } from "./meals.js";
+import { WIFI_KEY, addWifi } from "./wifi.js";
 import { timerBlock, canHaveTimer } from "./timers.js";
 import { openAppliance } from "./appliance.js";
 import { powerDeviceOf, powerDeviceState, powerDeviceIcon, thresholdRow } from "./powerdevice.js";
 import { duoSheet } from "./duo.js";
+import { runBand, ago } from "./popkit.js";
 
 /** Open a sheet inside the panel. Returns { el, body, close, update }. */
 /** Eat the rest of a tap (up, click) for a moment, everywhere. */
@@ -156,8 +158,34 @@ export function promptDialog(ctx, title, value = "") {
   });
 }
 
+/** A notice set to show only (#196): what it says and since when, and nothing that switches. */
+function readOnlyDialog(ctx, entityId) {
+  const st = ctx.hass.states[entityId];
+  if (!st) return;
+  const areaName = ctx.model.areaById.get(ctx.model.areaOf[entityId])?.name;
+  const ic = icon(entityIcon(ctx.hass, st));
+  const state = h("div", { class: "hp-details-state" });
+  const when = h("small", { class: "hp-muted" });
+  const more = h("button", { class: "hp-btn ghost" }, icon("mdi:dots-horizontal"), t("more_in_ha"));
+  const sheet = openSheet(ctx, { title: entityName(ctx.hass, entityId, areaName), subtitle: areaName, cls: "details readonly" });
+  more.addEventListener("click", () => { sheet.close(); openMoreInfo(ctx.root, entityId); });
+  const upd = (hs) => {
+    const s = hs.states[entityId];
+    if (!s) return;
+    ic.icon = entityIcon(hs, s);
+    state.textContent = stateText(hs, s);
+    when.textContent = ago(hs, s.last_changed);
+  };
+  upd(ctx.hass);
+  sheet.updaters.push(upd);
+  const band = ["input_boolean", "switch", "binary_sensor"].includes(domainOf(entityId)) ? runBand(ctx, entityId) : null;
+  band?.load(ctx.hass);
+  sheet.body.append(h("div", { class: "hp-details-head" }, h("div", { class: "hp-tile-icon big" }, ic), h("div", {}, state, when)), ...(band ? [band] : []), h("div", { class: "hp-sheet-actions" }, more));
+}
+
 /** Hold on a tile: big controls, state, and a way into Home Assistant's own dialog. */
-export function detailsDialog(ctx, entityId, { plain = false } = {}) {
+export function detailsDialog(ctx, entityId, { plain = false, readOnly = false } = {}) {
+  if (readOnly) return readOnlyDialog(ctx, entityId);
   const hass = ctx.hass;
   const st = hass.states[entityId];
   if (!st) return;
@@ -207,11 +235,20 @@ export function detailsDialog(ctx, entityId, { plain = false } = {}) {
   sheet.body.append(h("div", { class: "hp-details-head" }, h("div", { class: "hp-tile-icon big" }, ic), stateEl), controls, ...(timer ? [timer] : []), ...(usage ? [usage] : []), h("div", { class: "hp-sheet-actions" }, more));
   if (usage) sheet.updaters.push((hs) => usage.update(hs));
   if (timer) sheet.updaters.push((hs) => timer.update(hs));
+  // The head icon and the brightness bar take the lamp's colour while it is on (#214).
+  const tint = (s) => {
+    const c = d === "light" ? lampTint(s) : null;
+    sheet.el.classList.toggle("lit", !!c);
+    if (c) sheet.el.style.setProperty("--lc", c);
+    else sheet.el.style.removeProperty("--lc");
+  };
+  tint(st);
   let last = st;
   sheet.updaters.push((hs) => {
     const s = hs.states[entityId];
     if (!s || s === last) return;
     last = s;
+    tint(s);
     if (!(meter && d === "sensor")) ic.icon = entityIcon(hs, s);
     stateEl.textContent = meter ? meterState(hs, s) : stateText(hs, s);
     controls.update(s);
@@ -250,7 +287,7 @@ export function addDialog(ctx, { container, autoItems, onPick, domains, title, e
   const hass = ctx.hass;
   const search = h("input", { class: "hp-input", type: "search", placeholder: t("search") });
   const list = h("div", { class: "hp-add-list" });
-  const SPECIAL = /^(app|prn|car|pol|bel|hpu|net|bby|wbx|lnk|todo):/;
+  const SPECIAL = /^(app|prn|car|pol|bel|hpu|net|bby|wbx|lnk|todo):|^card:(meals|wifi)$/;
   const current = new Set(ctx.settings.arrange(container, autoItems, (k) => !!hass.states[k] || k.startsWith("sep:") || SPECIAL.test(k)).items);
   // Links (#69) go on pages and the favourites like a device; a new one can be made right here.
   const withLinks = !domains && !entitiesOnly;
@@ -263,7 +300,8 @@ export function addDialog(ctx, { container, autoItems, onPick, domains, title, e
     items: [
       ...specials.filter((x) => x.area === g.id).map((x) => ({ id: x.key, special: x, key: `${x.name} ${x.sub || ""}`.toLowerCase() })),
       // Group helpers (a light group of a room) show up nowhere on their own, but can be added by hand.
-      ...[...g.all, ...(g.groups || []), ...(g.extra || [])].filter((id) => !domains || domains.includes(domainOf(id)))
+      ...[...g.all, ...(g.groups || []), ...(g.extra || [])]// Date and time helpers have no tile: only offered where they are asked for (modes).
+        .filter((id) => (domains ? domains.includes(domainOf(id)) : domainOf(id) !== "input_datetime"))
         .map((id) => ({ id, key: `${(hass.states[id]?.attributes.friendly_name || "").toLowerCase()} ${id}` })),
     ],
   })).filter((x) => x.items.length);
@@ -272,6 +310,8 @@ export function addDialog(ctx, { container, autoItems, onPick, domains, title, e
   const todoCards = withLinks ? Object.keys(hass.states).filter((id) => id.startsWith("todo.")).map((id) => ({ key: `todo:${id}`, name: hass.states[id].attributes.friendly_name || id, icon: "mdi:format-list-checks", sub: t("todo_card_sub"), area: null })) : [];
   // The meal plan from Mealie as a card (A206).
   if (withLinks && mealCalendars(hass).length) todoCards.push({ key: MEALS_KEY, name: t("meal_plan"), icon: "mdi:silverware-fork-knife", sub: t("meals_card_sub"), area: null });
+  // Guest Wi-Fi (A301): the first time it asks for the network.
+  if (withLinks) groups.unshift({ g: { id: "_cards", name: t("fav_cards"), icon: "mdi:card-outline" }, items: [{ id: WIFI_KEY, key: `${t("wifi_guest")} wifi wlan qr`.toLowerCase(), special: { key: WIFI_KEY, name: t("wifi_guest"), icon: "mdi:wifi", sub: t("wifi_card_sub"), area: null } }] });
   if (todoCards.length) groups.unshift({ g: { id: "_todos", name: t("todo_cards"), icon: "mdi:format-list-checks" }, items: todoCards.map((x) => ({ id: x.key, special: x, key: `${x.name} ${x.sub}`.toLowerCase() })) });
   if (links.length) groups.unshift({ g: { id: "_links", name: t("links"), icon: "mdi:link-variant" }, items: links.map((x) => ({ id: x.key, special: x, key: `${x.name} ${x.sub}`.toLowerCase() })) });
   const open = new Set();
@@ -286,13 +326,14 @@ export function addDialog(ctx, { container, autoItems, onPick, domains, title, e
       h("div", { class: "hp-add-text" }, h("div", {}, special ? special.name : entityName(hass, id)),
         h("small", {}, there ? t("already_here") : special ? [room, special.sub].filter(Boolean).join(" · ") : stateText(hass, st) || id)),
       icon(there ? "mdi:check" : "mdi:plus"));
-    row.addEventListener("click", () => {
+    const add = () => {
       onPick(id);
       current.add(id);
       row.classList.add("there");
       row.disabled = true;
       row.querySelector("small").textContent = t("already_here");
-    });
+    };
+    row.addEventListener("click", () => (id === WIFI_KEY ? addWifi(ctx, add) : add()));
     return row;
   };
 

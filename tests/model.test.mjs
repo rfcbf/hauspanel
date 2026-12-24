@@ -998,3 +998,16 @@ test("fork: only shown media players that are down count for a new drawing", () 
   assert.equal(downPlayers(hass), "media_player.hidden_panel,media_player.plex_ipad,media_player.tv");
   assert.equal(downPlayers(fakeHass({ states: { "media_player.x": "idle" } })), "");
 });
+
+test("A275: date and time helpers can be added by hand but are no tile and count nowhere", () => {
+  const hass = fakeHass({
+    areas: { kitchen: { area_id: "kitchen", name: "Kitchen" } },
+    entities: { "input_datetime.start": { area_id: "kitchen", platform: "input_datetime" } },
+    states: { "input_datetime.start": "2026-12-24", "input_datetime.back": "2026-12-30" },
+  });
+  const m = buildModel(hass, {});
+  const kitchen = m.areaById.get("kitchen");
+  assert.deepEqual(kitchen.extra, ["input_datetime.start"]);
+  assert.deepEqual(m.unassigned.extra, ["input_datetime.back"]);
+  for (const list of [kitchen.tiles, kitchen.all, m.unassigned.tiles, m.unassigned.all, m.all]) assert.deepEqual(list, []);
+});

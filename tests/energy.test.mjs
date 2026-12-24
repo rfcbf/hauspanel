@@ -211,3 +211,66 @@ test("A269: a battery with a power sensor gets its own tile in the live row, cha
   const noRate = { energy_sources: [prefs.energy_sources[0], { type: "battery", stat_energy_from: "sensor.b_out" }] };
   assert.ok(!liveTiles({ meters: [{ rate: "sensor.grid_w" }], solar: [] }, noRate).some((x) => x.kind === "battery"));
 });
+
+const { span, series, bucketOf, consumerEntity } = await import(LIB + "energy.js");
+test("A291: day, week, month and year begin at Home Assistant's midnight, whatever zone the screen is in (#206)", () => {
+  const now = new Date("2026-12-23T22:30:00Z"); // 23:30 on Wednesday in Berlin, the 24th in Dubai
+  const iso = (d) => d.toISOString();
+  const tz = "Europe/Berlin";
+  assert.equal(iso(span("day", 0, 1, tz, now).start), "2026-12-22T23:00:00.000Z");
+  assert.equal(iso(span("week", 0, 1, tz, now).start), "2026-12-20T23:00:00.000Z");
+  assert.equal(iso(span("week", -1, 0, tz, now).start), "2026-12-12T23:00:00.000Z");
+  const m = span("month", 0, 1, tz, now);
+  assert.equal(iso(m.start), "2026-11-30T23:00:00.000Z");
+  assert.equal(iso(m.end), "2026-12-31T23:00:00.000Z");
+  assert.equal(m.buckets.length, 31);
+  const y = span("year", 0, 1, tz, now);
+  assert.equal(y.buckets.length, 12);
+  assert.equal(iso(y.buckets[6]), "2026-06-30T22:00:00.000Z", "summer time in July");
+  assert.equal(iso(span("month", 1, 1, tz, now).start), "2026-12-31T23:00:00.000Z", "over the year's end");
+  // The same moment for a home in New York and in Dubai.
+  assert.equal(iso(span("day", 0, 1, "America/New_York", now).start), "2026-12-23T05:00:00.000Z");
+  assert.equal(iso(span("day", 0, 1, "Asia/Dubai", now).start), "2026-12-23T20:00:00.000Z");
+});
+
+test("A291: the days the clocks change have 23 and 25 hours", () => {
+  const h = (day) => span("day", 0, 1, "Europe/Berlin", new Date(`${day}T10:00:00Z`)).buckets.length;
+  assert.deepEqual([h("2026-03-29"), h("2026-06-01"), h("2026-10-25")], [23, 24, 25]);
+  const w = span("week", 0, 1, "Europe/Berlin", new Date("2026-10-28T10:00:00Z"));
+  assert.equal(w.start.toISOString(), "2026-10-25T23:00:00.000Z");
+});
+
+test("A291: a statistics row counts for the bucket it lies in", () => {
+  const { buckets } = span("week", 0, 1, "Europe/Berlin", new Date("2026-12-23T10:00:00Z"));
+  const raw = { x: [{ start: Date.parse("2026-12-20T23:00:00Z"), change: 2 }, { start: Date.parse("2026-12-22T05:00:00Z"), change: 3 }, { start: Date.parse("2026-12-22T06:00:00Z"), change: 1 }, { start: Date.parse("2026-12-01T00:00:00Z"), change: 9 }] };
+  assert.deepEqual(series(raw, "x", buckets), [2, 4, 0, 0, 0, 0, 0]);
+  assert.equal(bucketOf(buckets, 0), -1);
+});
+
+test("A288: a consumer opens its switch, else its power sensor, else the energy sensor (#200)", async () => {
+  const { fakeHass } = await import("./fake.mjs");
+  const hass = fakeHass({
+    states: { "sensor.tv_energy": "1", "sensor.tv_power": "1", "switch.tv": "on", "sensor.s_e1": "1", "sensor.s_p1": "1", "switch.s1": "on", "switch.s2": "on", "sensor.loose": "1" },
+    entities: { "sensor.tv_energy": { device_id: "tv" }, "sensor.tv_power": { device_id: "tv" }, "switch.tv": { device_id: "tv" }, "sensor.s_e1": { device_id: "s" }, "sensor.s_p1": { device_id: "s" }, "switch.s1": { device_id: "s" }, "switch.s2": { device_id: "s" }, "sensor.loose": {} },
+    devices: { tv: { id: "tv" }, s: { id: "s" } },
+  });
+  assert.equal(consumerEntity(hass, { id: "sensor.tv_energy", rate: "sensor.tv_power" }), "switch.tv");
+  assert.equal(consumerEntity(hass, { id: "sensor.s_e1", rate: "sensor.s_p1" }), "sensor.s_p1");
+  assert.equal(consumerEntity(hass, { id: "sensor.loose" }), "sensor.loose");
+  assert.equal(consumerEntity(hass, { id: "outside:stat" }), null);
+});
+
+test("A287: reading a curve and the times a switch was on (#200)", async () => {
+  const { nearestPoint, onRuns } = await import(LIB + "popkit.js");
+  const pts = [{ t: 0, v: 1 }, { t: 100, v: 2 }, { t: 300, v: 3 }];
+  assert.equal(nearestPoint(pts, 40).v, 1);
+  assert.equal(nearestPoint(pts, 180).v, 2);
+  assert.equal(nearestPoint(pts, 999).v, 3);
+  assert.equal(nearestPoint([], 5), null);
+  const row = (iso, s) => ({ lu: Date.parse(iso) / 1000, s });
+  const from = Date.parse("2026-12-22T12:00:00Z");
+  const to = Date.parse("2026-12-23T12:00:00Z");
+  const runs = onRuns([row("2026-12-22T12:00:00Z", "on"), row("2026-12-22T13:00:00Z", "off"), row("2026-12-22T23:30:00Z", "on"), row("2026-12-23T00:45:00Z", "off"), row("2026-12-23T11:00:00Z", "on")], from, to);
+  assert.deepEqual(runs.map((r) => [(r.to - r.from) / 60000, r.cut, r.open]), [[60, true, false], [75, false, false], [60, false, true]]);
+  assert.deepEqual(onRuns([row("2026-12-22T12:00:00Z", "off")], from, to), []);
+});

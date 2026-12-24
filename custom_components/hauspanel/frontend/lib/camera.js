@@ -5,6 +5,9 @@ import { openMoreInfo } from "./domains.js";
 import { t } from "./i18n.js";
 import { twoTap } from "./popkit.js";
 import { attachZoom } from "./zoom.js";
+import { connectionReady } from "./conn.js";
+
+export { connectionReady };
 
 const SNAPSHOT_EVERY = 10000;
 
@@ -18,9 +21,6 @@ const SNAPSHOT_EVERY = 10000;
 // with it until HA sends a new one.
 export const TOKEN_FRESH_MS = 270000;
 const TOKEN_SEEN = new Map();
-const RECONNECT_GRACE_MS = 5000;
-const watched = new WeakSet();
-let readyAt = 0;
 
 /** True while the camera's token is surely still valid (it also notes a new token). */
 export function tokenFresh(st, now = Date.now(), seen = TOKEN_SEEN) {
@@ -32,17 +32,6 @@ export function tokenFresh(st, now = Date.now(), seen = TOKEN_SEEN) {
     return true;
   }
   return now - last.at < TOKEN_FRESH_MS;
-}
-
-/** False while HA is not connected, and for a moment after it is back (the states with the new tokens are still on their way). */
-export function connectionReady(now = Date.now()) {
-  const conn = typeof document !== "undefined" ? document.querySelector("home-assistant")?.hass?.connection : null;
-  if (!conn || typeof conn.connected !== "boolean") return true;
-  if (!watched.has(conn) && conn.addEventListener) {
-    watched.add(conn);
-    conn.addEventListener("ready", () => { readyAt = Date.now(); });
-  }
-  return conn.connected && now - readyAt > RECONNECT_GRACE_MS;
 }
 
 /** The camera's token when a request with it cannot count as a failed login, otherwise null. */

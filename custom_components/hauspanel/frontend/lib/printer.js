@@ -56,6 +56,9 @@ const SLOTS = [
 ];
 const ACTIVE = new Set(["running", "pause", "prepare", "slicing", "init"]);
 
+/** The file being printed without its ending: "Lamp v2.1.gcode" is "Lamp v2.1" (#185). */
+export const jobName = (name) => (typeof name === "string" ? name.replace(/(\.(gcode|gco|g|bgcode|3mf))+$/i, "") || name : name);
+
 /**
  * One spelling for a printer's state: Bambu Lab's own values stay, OctoPrint's ("Printing", "Paused", the core
  * integration's "printing_sd", "operational" …) become the same phases: running, pause, idle, finish, failed.
@@ -296,7 +299,7 @@ export function openPrinter(ctx, p) {
     status.textContent = p.octo ? octoText(s, hs.states[p.status]?.state) : fmtState(hs, p.status);
     status.dataset.phase = s === "running" ? "run" : s === "pause" ? "pause" : s === "finish" ? "done" : s === "failed" ? "fail" : active ? "run" : "off";
     const stage = hs.states[p.stage]?.state;
-    job.replaceChildren(...[hs.states[p.job]?.state, active && stage && !["printing", "idle", "unknown"].includes(stage) ? fmtState(hs, p.stage) : null]
+    job.replaceChildren(...[jobName(hs.states[p.job]?.state), active && stage && !["printing", "idle", "unknown"].includes(stage) ? fmtState(hs, p.stage) : null]
       .filter((x) => x && x !== "unknown" && x !== "unavailable").map((x, i) => h("span", { class: i ? "step" : "" }, x)));
     job.hidden = !job.childElementCount;
     const m = leftMin(hs, p);

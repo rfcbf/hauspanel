@@ -166,6 +166,48 @@ export function firstWeekday(hass, weekInfo = browserWeekInfo) {
   return SUNDAY_FIRST.test(lang) ? 0 : 1;
 }
 
+/**
+ * Days, weeks and months in Home Assistant's own time zone (#206). Its statistics start at midnight there, so a
+ * phone set to another zone has to count from the same midnights. Without a zone (or one the browser doesn't
+ * know) the screen's own clock counts.
+ */
+const zoneFmts = new Map();
+const zoneFmt = (tz) => {
+  if (!tz) return null;
+  if (!zoneFmts.has(tz)) {
+    let f = null;
+    try {
+      f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+    } catch { /* an unknown zone: the screen's own */ }
+    zoneFmts.set(tz, f);
+  }
+  return zoneFmts.get(tz);
+};
+export const haZone = (hass) => (zoneFmt(hass?.config?.time_zone) ? hass.config.time_zone : null);
+/** A moment's date in a zone: { y, m (0 to 11), d, h, wd (0 = Sunday) }. */
+export function zoneParts(tz, date) {
+  const f = zoneFmt(tz);
+  if (!f) return { y: date.getFullYear(), m: date.getMonth(), d: date.getDate(), h: date.getHours(), wd: date.getDay() };
+  const p = {};
+  for (const x of f.formatToParts(date)) p[x.type] = Number(x.value);
+  const h = p.hour % 24;
+  return { y: p.year, m: p.month - 1, d: p.day, h, wd: new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay(), utc: Date.UTC(p.year, p.month - 1, p.day, h, p.minute, p.second) };
+}
+/** The moment a date begins in a zone; days and months may run over (day 0, month 12), like in `new Date()`. */
+export function zoneDate(tz, y, m, d = 1, h = 0) {
+  if (!zoneFmt(tz)) return new Date(y, m, d, h);
+  const want = Date.UTC(y, m, d, h);
+  let ts = want;
+  // Twice, for a zone offset that changes between the first guess and the moment itself.
+  for (let i = 0; i < 2; i++) ts += want - zoneParts(tz, new Date(ts)).utc;
+  return new Date(ts);
+}
+/** A date written in Home Assistant's own zone, for what was counted there. */
+export function formatDateHome(hass, d, opts) {
+  const tz = haZone(hass);
+  return d.toLocaleDateString(hass.locale?.language || hass.language, { ...opts, ...(tz ? { timeZone: tz } : {}) });
+}
+
 /** Hue/saturation (0-360/0-100) to a CSS colour. */
 export const hsCss = (hs, l = 60) => `hsl(${hs[0]}, ${Math.max(hs[1], 30)}%, ${l}%)`;
 
@@ -186,6 +228,9 @@ export function lightColor(st) {
   if (a.color_temp_kelvin) return kelvinCss(a.color_temp_kelvin);
   return null;
 }
+
+/** The colour a light popup takes on (#214): the lamp's own while it is on, null when it is off or has none. */
+export const lampTint = (st) => (st?.state === "on" ? lightColor(st) : null);
 
 export function supports(st, bit) {
   return ((st?.attributes?.supported_features ?? 0) & bit) !== 0;
@@ -241,6 +286,34 @@ export function formatDate(hass, d, opts) {
   return d.toLocaleDateString(hass.locale?.language || hass.language, { ...opts, ...tzOf(hass) });
 }
 
+// A tap on a touch screen acts on pointerup; the browser sends its own "click" right after, to whatever lies under the
+// finger by then. If the tap opened a popup, that click pressed a button in it (#210, #217). So after a tap or hold by
+// touch the next click is swallowed, for a moment only. A new touch ends it: that one is meant.
+export const SWALLOW_MS = 400;
+/** Whether this kind of pointer sends such a late click; a mouse clicks where it was pressed. */
+export const lateClick = (pointerType) => !!pointerType && pointerType !== "mouse";
+let stopSwallow = null;
+// Fork da casa: a opção como objeto, porque o EventTarget do Node não tira um ouvinte registrado
+// com `true` (o navegador trata os dois iguais); assim o teste A274 passa.
+const CAPTURE = { capture: true };
+
+export function swallowTap(e, win = typeof window !== "undefined" ? window : null) {
+  if (!win || !lateClick(e?.pointerType)) return false;
+  stopSwallow?.();
+  const eat = (c) => { c.preventDefault(); c.stopPropagation(); stop(); };
+  const timer = setTimeout(() => stop(), SWALLOW_MS);
+  const stop = () => {
+    clearTimeout(timer);
+    win.removeEventListener("click", eat, CAPTURE);
+    win.removeEventListener("pointerdown", stop, CAPTURE);
+    if (stopSwallow === stop) stopSwallow = null;
+  };
+  stopSwallow = stop;
+  win.addEventListener("click", eat, CAPTURE);
+  win.addEventListener("pointerdown", stop, CAPTURE);
+  return true;
+}
+
 /** Pointer gesture: short tap or hold (500 ms), without firing both. */
 export function bindTapHold(el, { tap, hold, canStart }) {
   let timer = null;
@@ -259,6 +332,8 @@ export function bindTapHold(el, { tap, hold, canStart }) {
       held = true;
       timer = null;
       if (navigator.vibrate) navigator.vibrate(15);
+      // The click comes when the finger lifts, which may be long after the popup opened.
+      if (lateClick(e.pointerType)) window.addEventListener("pointerup", (up) => swallowTap(up), { capture: true, once: true });
       hold?.(e);
     }, 500);
   });
@@ -271,7 +346,10 @@ export function bindTapHold(el, { tap, hold, canStart }) {
   el.addEventListener("pointerup", (e) => {
     const wasTimer = timer !== null;
     cancel();
-    if (start && wasTimer && !held) tap?.(e);
+    if (start && wasTimer && !held) {
+      swallowTap(e);
+      tap?.(e);
+    }
     start = null;
   });
   el.addEventListener("pointercancel", () => {

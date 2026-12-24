@@ -8,6 +8,7 @@ import { poolDevices, poolSlots, POOL_PICKS, poolCandidates } from "./pool.js";
 import { SIDE_DEFAULTS, AGENDA_MAX, TODO_MAX, AGENDA_DAYS, sideCameras, camSetup } from "./sidepanel.js";
 import { CAMS_PER_PAGE } from "./securitypanel.js";
 import { candidateEntities, hideMatcher, labelsOf } from "./model.js";
+import { vacuumMap, mapCandidates } from "./vacuum.js";
 import { t } from "./i18n.js";
 import { babyCamera, babyAreaOf, openBaby } from "./baby.js";
 import { securityEditor } from "./overviews.js";
@@ -19,7 +20,7 @@ import { missingIntegrations, integrationLink, INTG_AREAS, asideIntegrations } f
 import { noticesSection } from "./notices.js";
 import { setPref } from "./userprefs.js";
 import { takeSettings } from "./store.js";
-import { WASTE_MARKS } from "./waste.js";
+import { WASTE_MARKS, WASTE_KINDS, LINK_DOMAINS, wasteKind } from "./waste.js";
 import { powerSensors, gridRate, solarName, gridMeters } from "./energy.js";
 import { batteryKey, batteryName, socSensors, deviceSoc } from "./battery.js";
 import { meterSensors, deviceName, houseAppliances } from "./usage.js";
@@ -29,11 +30,11 @@ import { PHOTO_EVERY, PHOTO_ORDERS, photoEvery, openPhotoPicker, photoPairsOn } 
 import { camModes, NIGHT_ENTITY_DOMAINS } from "./nightview.js";
 import { controlDevices } from "./camera.js";
 import { linkList, linkSub, linkTarget, createLink } from "./links.js";
-import { THEMES, DARK_CARDS, bgImageUrl } from "./look.js";
+import { THEMES, DARK_CARDS, bgImageUrl, uploadPicture, forgetPicture } from "./look.js";
 import { fuelStations, fuelPrefs, FUEL_KINDS, FUEL_LABEL } from "./fuel.js";
 import { openDiagnostics } from "./diagnostics.js";
 import { lockMode, choosePin } from "./editlock.js";
-import { xmasPrefs, xmasDevices, xmasEnabled, openXmasEdit, openChristmas, openXmasIntro, seasonStart, seasonEnd } from "./christmas.js";
+import { xmasPrefs, xmasDevices, xmasEnabled, openXmasEdit, openChristmas, openXmasIntro, seasonStart, seasonEnd, XMAS_SEASON_DOMAINS, seasonSwitchOn } from "./christmas.js";
 import { allModeIds, openModesEdit } from "./modes.js";
 import { parcelsHaveOwners } from "./parcels.js";
 import { tempSensors } from "./weather.js";
@@ -72,6 +73,8 @@ export const BACKGROUNDS = {
   forest: { base: "radial-gradient(120% 90% at 30% 20%, #3b5a44 0%, #2a4232 45%, #18261d 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(200,240,170,.16), transparent 70%)", veil: "rgba(10,22,14,.5)", veilSoft: "rgba(16,30,20,.35)", sheet: "#1a241c", bar: "rgba(52,80,60,.55)", barSolid: "rgba(26,40,30,.78)", barShadow: "rgba(8,20,12,.35)", dock: "rgba(32,52,38,.72)" },
   aurora: { base: "radial-gradient(120% 90% at 30% 20%, #2f5c5a 0%, #2b3d55 50%, #1e1c33 100%)", glow: "radial-gradient(70% 60% at 25% 25%, rgba(120,255,210,.18), transparent 70%), radial-gradient(60% 50% at 85% 85%, rgba(190,130,255,.16), transparent 70%)", veil: "rgba(10,20,26,.5)", veilSoft: "rgba(16,28,34,.35)", sheet: "#1c222b", bar: "rgba(42,78,82,.55)", barSolid: "rgba(24,34,48,.78)", barShadow: "rgba(8,16,22,.35)", dock: "rgba(28,46,56,.72)" },
   graphite: { base: "radial-gradient(120% 90% at 30% 20%, #3c3a3e 0%, #2a292c 50%, #19181a 100%)", glow: "radial-gradient(70% 60% at 30% 30%, rgba(255,255,255,.08), transparent 70%)", veil: "rgba(14,14,15,.5)", veilSoft: "rgba(20,20,22,.35)", sheet: "#1d1c1e", bar: "rgba(58,56,60,.55)", barSolid: "rgba(30,29,32,.78)", barShadow: "rgba(10,10,12,.35)", dock: "rgba(40,39,42,.72)" },
+  // Plain black, for screens that should stay dark (#105).
+  black: { base: "linear-gradient(#000, #000)", glow: "none", veil: "rgba(0,0,0,.6)", veilSoft: "rgba(8,8,9,.4)", sheet: "#141415", bar: "rgba(38,38,40,.6)", barSolid: "rgba(18,18,19,.82)", barShadow: "rgba(0,0,0,.4)", dock: "rgba(26,26,28,.78)" },
 };
 
 /** Home Assistant's first screen: per user ("user") or for everyone ("system", admins only). */
@@ -227,6 +230,52 @@ export const SET_GROUPS = [
 
 /** Every area a group names, so none can be forgotten when one is added. */
 export const groupedKeys = () => SET_GROUPS.flatMap((g) => g.keys);
+
+/**
+ * The bins linked to entities (house setting wasteLinks): one row per kind that comes in the next two weeks
+ * or is linked already, with the entity and what its "on" means. Without a link a bin keeps the tap in the popup.
+ */
+function wasteLinksBlock(ctx, s, S, draw) {
+  const links = s.wasteLinks || {};
+  const upcoming = ctx._waste?.list || [];
+  const nameOf = (kind) => upcoming.find((p) => p.kind === kind)?.what;
+  const kinds = WASTE_KINDS.filter((k) => nameOf(k) || links[k]);
+  const set = (kind, v) => { S.update((x) => { const l = { ...(x.wasteLinks || {}) }; if (v) l[kind] = v; else delete l[kind]; x.wasteLinks = Object.keys(l).length ? l : null; }); ctx.rerender?.(); draw(); };
+  const rows = kinds.map((kind) => {
+    const l = links[kind];
+    const color = wasteKind(nameOf(kind) || kind).color;
+    const st = l && ctx.hass.states[l.entity];
+    const pick = h("button", { class: "hp-chip" }, icon(l ? "mdi:link-variant" : "mdi:plus"), l ? (st?.attributes.friendly_name || l.entity) : t("waste_link_pick"));
+    pick.addEventListener("click", () => wasteLinkPicker(ctx, nameOf(kind) || t("waste"), l?.entity || null, (id) => set(kind, { entity: id, on: l?.on === "due" ? "due" : "out" })));
+    const ctl = [pick];
+    if (l) {
+      ctl.push(h("div", { class: "hp-seg" }, ["out", "due"].map((v) => {
+        const b = h("button", { class: (l.on === "due" ? "due" : "out") === v ? "active" : "" }, t(`waste_link_${v}`));
+        b.addEventListener("click", () => set(kind, { ...l, on: v }));
+        return b;
+      })));
+      const rm = h("button", { class: "hp-round small", "aria-label": t("remove") }, icon("mdi:close"));
+      rm.addEventListener("click", () => set(kind, null));
+      ctl.push(rm);
+    }
+    return h("div", { class: "hp-set-row hp-waste-link" },
+      h("div", { class: "hp-set-label" }, h("span", {}, h("span", { class: "hp-waste-dot", style: `--bin:${color}` }), " ", nameOf(kind) || st?.attributes.friendly_name || kind)),
+      h("div", { class: "hp-notice-ctl" }, ...ctl));
+  });
+  return h("div", { class: "hp-waste-links" },
+    h("div", { class: "hp-set-label" }, h("span", {}, icon("mdi:link-variant"), " ", t("waste_links")), h("small", {}, t("waste_links_hint"))),
+    ...(rows.length ? rows : [h("p", { class: "hp-muted small" }, t("waste_links_none"))]));
+}
+
+/** Pick the entity for a bin: every helper, switch and binary sensor, the ones that sound like waste first. */
+function wasteLinkPicker(ctx, title, current, onPick) {
+  const nameOf = (id) => String(ctx.hass.states[id]?.attributes.friendly_name || id);
+  const items = Object.keys(ctx.hass.states).filter((id) => LINK_DOMAINS.includes(id.split(".")[0]))
+    .map((id) => ({ id, group: WASTE_WORDS.test(`${nameOf(id)} ${id}`) ? "waste" : "all" }))
+    .sort((a, b) => (a.group === b.group ? nameOf(a.id).localeCompare(nameOf(b.id)) : a.group === "waste" ? -1 : 1));
+  entityPickDialog(ctx, { title, items, heads: { waste: t("waste"), all: t("other") }, current, autoText: null, ic: "mdi:link-variant", onPick });
+}
+const WASTE_WORDS = /m(ü|ue)ll|abfall|tonne|waste|trash|bin|garbage|papier|paper|bio|gelb|yellow|rest|glas/i;
 
 /** Icons to pick from for an own page; a new page takes the first one no page has yet. */
 export const PAGE_ICONS = ["mdi:star-outline", "mdi:sofa-outline", "mdi:baby-face-outline", "mdi:tree-outline", "mdi:car", "mdi:flower-outline",
@@ -740,7 +789,7 @@ export function openSettings(ctx) {
         const setSide = (patch) => { S.update((x) => { x.side = { ...side, ...patch }; }); draw(); };
         const rows = [];
         for (const [k, ic, label] of [["weather", "mdi:weather-partly-cloudy", t("weather")], ["agenda", "mdi:calendar-blank-outline", t("upcoming")],
-          ["status", "mdi:home-outline", t("home_status")], ["scenes", "mdi:palette-outline", t("scenes")], ["onnow", "mdi:lightbulb-on-outline", t("on_now")],
+          ["status", "mdi:home-outline", t("home_status")], ["scenes", "mdi:palette-outline", t("scenes")], ["onnow", "mdi:lightbulb-on-outline", t("on_now")], ["favs", "mdi:star-outline", t("fav_title")],
           ["rooms", "mdi:format-list-bulleted", t("side_rooms")], ["camera", "mdi:cctv", t("cameras")]]) {
           // Fork da casa: as câmeras ligam e desligam só nesta tela.
           const cam = camSetup(S);
@@ -838,21 +887,17 @@ export function openSettings(ctx) {
       const url = bgImageUrl(look.bgImage);
       // A picture nobody wants any more is of no use in Home Assistant either. If the delete is
       // refused the setting still goes, so the picture is off the panel in any case.
-      const forget = (id) => { try { ctx.hass.callWS({ type: "image/delete", image_id: id }); } catch { /* fine */ } };
+      const forget = (id) => forgetPicture(ctx.hass, id);
       const file = h("input", { type: "file", accept: "image/jpeg,image/png,image/gif", hidden: true });
       file.addEventListener("change", async () => {
         const f = file.files?.[0];
         file.value = "";
         if (!f) return;
         try {
-          const body = new FormData();
-          body.append("file", f);
-          const res = await ctx.hass.fetchWithAuth("/api/image/upload", { method: "POST", body });
-          const img = res.ok ? await res.json() : null;
-          if (!img?.id) throw new Error("upload");
+          const id = await uploadPicture(ctx.hass, f);
           const old = look.bgImage;
-          S.update((x) => { x.look.bgImage = img.id; });
-          if (old && old !== img.id) forget(old);
+          S.update((x) => { x.look.bgImage = id; });
+          if (old && old !== id) forget(old);
           ctx.rerender?.();
           draw();
         } catch {
@@ -992,6 +1037,7 @@ export function openSettings(ctx) {
       // Calendar and reminders can be switched off one by one; unset follows the old switch (#170).
       kind === "main" ? row(t("calendar"), tog(["header", "calendar"], agendaShown(s.header, "calendar"))) : null,
       kind === "main" ? row(t("reminders"), tog(["header", "reminders"], agendaShown(s.header, "reminders"))) : null,
+      kind !== "security" ? row(t("assist_button"), tog(["header", "assist"], !!s.header.assist), t("assist_button_hint")) : null,
       kind !== "security" ? row(t("today_card"), tog(["todayCard"], s.todayCard), t("today_card_hint")) : null,
       // Whether the Home screen shows "On now" at all, and how many entries (#129).
       kind !== "security" ? row(t("on_now"), tog(["onNow"], s.onNow !== false), t("on_now_hint")) : null,
@@ -1036,6 +1082,8 @@ export function openSettings(ctx) {
           b.addEventListener("click", () => { S.update((x) => { x.wasteMark = v === "off" ? null : v; }); ctx.rerender?.(); draw(); });
           return b;
         })), t("waste_mark_hint")), "wasteMark") : null,
+        // A kind of bin linked to an entity: the chip and the popup follow it on every panel.
+        cats.waste ? ruled(wasteLinksBlock(ctx, s, S, draw), "wasteLinks") : null,
         ],
         appliances: () => [
         // Whether the chip waits for a machine to run or stays on Home all the time (A209).
@@ -1050,7 +1098,14 @@ export function openSettings(ctx) {
         // Parcels: "Only mine" is a choice of each person, and only there when a parcel says whom it belongs to.
         cats.parcels && parcelsHaveOwners(ctx.hass) ? h("div", { class: "hp-set-row" }, h("div", { class: "hp-set-label" },
           h("span", {}, icon("mdi:package-variant-closed"), " ", t("parcels_mine"), " ", h("span", { class: "hp-set-own" }, t("only_you"))), h("small", {}, t("parcels_mine_hint"))),
-          toggleSwitch(!!ctx.prefs?.parcelsMine, () => { setPref(ctx, "parcelsMine", !ctx.prefs?.parcelsMine); draw(); ctx.rerender?.(); })) : null
+          toggleSwitch(!!ctx.prefs?.parcelsMine, () => { setPref(ctx, "parcelsMine", !ctx.prefs?.parcelsMine); draw(); ctx.rerender?.(); })) : null,
+        // An edge on the chip while a parcel comes today, and a slow blink if asked for.
+        cats.parcels ? ruled(row(t("parcel_mark"), h("div", { class: "hp-seg" }, WASTE_MARKS.map((v) => {
+          const cur = WASTE_MARKS.includes(s.parcelMark) ? s.parcelMark : "off";
+          const b = h("button", { class: cur === v ? "active" : "" }, t("waste_mark_" + v));
+          b.addEventListener("click", () => { S.update((x) => { x.parcelMark = v === "off" ? null : v; }); ctx.rerender?.(); draw(); });
+          return b;
+        })), t("parcel_mark_hint")), "parcelMark") : null,
         ],
         fuel: () => [
         // Fuel: which fuel the chip shows, and which stations count (all unless picked).
@@ -1082,7 +1137,13 @@ export function openSettings(ctx) {
                 f.stations = next.length && next.length < all.length ? next : null;
               })));
           }));
-          return h("div", {}, row(t("fuel_kind"), kinds), h("div", { class: "hp-set-sub" }, t("fuel_stations")), fold(list, "fuel", t("fuel_stations")));
+          // With one fuel the chip names the station too, or only the price (#201).
+          const chipSeg = fp.kinds.length === 1 ? row(t("fuel_chip"), h("div", { class: "hp-seg" }, ["station", "price"].map((v) => {
+            const b = h("button", { class: fp.chip === v ? "active" : "" }, t(`fuel_chip_${v}`));
+            b.addEventListener("click", () => setFuel((f) => { if (v === "price") f.chip = v; else delete f.chip; }));
+            return b;
+          }))) : null;
+          return h("div", {}, row(t("fuel_kind"), kinds), chipSeg, h("div", { class: "hp-set-sub" }, t("fuel_stations")), fold(list, "fuel", t("fuel_stations")));
         })() : null
         ],
         energy: () => [
@@ -1105,6 +1166,11 @@ export function openSettings(ctx) {
             return o.length ? ruled(h("div", { class: "hp-chip-opts" },
               h("div", { class: "hp-set-row hp-chip-opts-head" }, h("div", { class: "hp-set-label" }, h("span", {}, icon(ic), " ", label))), ...o), k) : null;
           }),
+        // Motion starts off, so it can be switched on here as well as in edit mode (#183).
+        row(h("span", {}, icon("mdi:motion-sensor"), " ", t("motion")), toggleSwitch(!!cats.motion, () => {
+          S.update((x) => { x.cats = { ...(x.cats || {}), motion: !cats.motion }; });
+          draw();
+        }), t("motion_hint")),
         // Modes: the chip only shows once switches or helpers are picked, so the picker sits right here.
         (() => {
           const picked = allModeIds(s);
@@ -1123,7 +1189,8 @@ export function openSettings(ctx) {
         b.addEventListener("click", fn);
         return b;
       }));
-      // When Christmas time is: from the first Advent or a date, until 7 January or a date. Stored as "MM-DD".
+      // When Christmas time is: from the first Advent or a date, until 7 January or a date (stored as "MM-DD"),
+      // or while a switch or helper of your own is on (stored as `entity`, the dates then wait).
       const xmasTimeRows = () => {
         const p = xmasPrefs(s);
         const now = new Date();
@@ -1131,17 +1198,44 @@ export function openSettings(ctx) {
         const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
         const setP = (fn) => { S.update((x) => { const q = xmasPrefs(x); fn(q); x.xmas = q; }); draw(); ctx.rerender?.(); };
         const toMd = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.slice(5) : null);
-        const byDate = !!p.from;
+        const mode = p.entity ? "entity" : p.from ? "date" : "advent";
+        const nameOf = (id) => ctx.hass.states[id]?.attributes.friendly_name || id;
+        const pickSwitch = () => entityPickDialog(ctx, {
+          title: t("xm_from_entity"), ic: "mdi:toggle-switch-outline", current: p.entity || null, autoText: t("xm_from_advent"),
+          // Switches and helpers first, then automations; sensors and calendars only show when searched for.
+          heads: { main: t("xm_from_entity"), automation: t("xm_auto_group"), other: t("other") },
+          items: Object.keys(ctx.hass.states).filter((id) => XMAS_SEASON_DOMAINS.includes(id.split(".")[0]))
+            .map((id) => {
+              const d = id.split(".")[0];
+              return { id, group: d === "automation" ? "automation" : ["input_boolean", "switch", "schedule"].includes(d) ? "main" : "other" };
+            })
+            .sort((a, b) => ["main", "automation", "other"].indexOf(a.group) - ["main", "automation", "other"].indexOf(b.group)
+              || String(nameOf(a.id)).localeCompare(String(nameOf(b.id)))),
+          // "First Advent" there means the dates again, without a date set earlier.
+          onPick: (id) => setP((q) => { if (id) q.entity = id; else { delete q.entity; delete q.from; } }),
+        });
         const fromIn = h("input", { type: "date", class: "hp-input", value: iso(seasonStart(y, p)) });
         fromIn.addEventListener("change", () => { const v = toMd(fromIn.value); if (v) setP((q) => { q.from = v; }); });
-        const startSeg = h("div", { class: "hp-seg" }, ...[[false, "xm_from_advent"], [true, "xm_from_date"]].map(([v, k]) => {
-          const b = h("button", { class: byDate === v ? "active" : "" }, t(k));
-          b.addEventListener("click", () => setP((q) => { if (v) q.from = toMd(iso(seasonStart(y, q))) || "12-01"; else delete q.from; }));
+        const startSeg = h("div", { class: "hp-seg" }, ...[["advent", "xm_from_advent"], ["date", "xm_from_date"], ["entity", "xm_from_entity"]].map(([v, k]) => {
+          const b = h("button", { class: mode === v ? "active" : "" }, t(k));
+          b.addEventListener("click", () => {
+            if (v === "entity") return pickSwitch();
+            setP((q) => { delete q.entity; if (v === "date") q.from = toMd(iso(seasonStart(y, q))) || "12-01"; else delete q.from; });
+          });
           return b;
         }));
+        if (mode === "entity") {
+          const st = ctx.hass.states[p.entity];
+          const swBtn = h("button", { class: "hp-btn ghost" }, icon("mdi:pencil-outline"), h("span", {}, nameOf(p.entity)));
+          swBtn.addEventListener("click", pickSwitch);
+          const hint = !st ? t("xm_entity_gone") : `${t(seasonSwitchOn(st) ? "xm_entity_hint_on" : "xm_entity_hint_off")}${
+            p.entity.startsWith("automation.") ? ` ${t("xm_entity_auto_hint")}` : ""}`;
+          return [row(t("xm_from"), h("div", { class: "hp-xm-time" }, startSeg)),
+            row(t("xm_entity"), h("div", { class: "hp-xm-time" }, swBtn), hint)];
+        }
         const toIn = h("input", { type: "date", class: "hp-input", value: iso(seasonEnd(y, p)) });
         toIn.addEventListener("change", () => { const v = toMd(toIn.value); if (v) setP((q) => { q.to = v; }); });
-        return [row(t("xm_from"), h("div", { class: "hp-xm-time" }, startSeg, byDate ? fromIn : null)),
+        return [row(t("xm_from"), h("div", { class: "hp-xm-time" }, startSeg, mode === "date" ? fromIn : null)),
           row(t("xm_to"), h("div", { class: "hp-xm-time" }, toIn), t("xm_time_hint"))];
       };
       const xmasSection = section(t("xm_title"), h("p", { class: "hp-muted small" }, t("xm_setting_intro")),
@@ -1247,7 +1341,9 @@ export function openSettings(ctx) {
             return h("div", { class: `hp-qrow ${shown ? "" : "off"}` }, h("span", { class: "hp-qrow-ic" }, icon(st?.attributes.device_class === "tv" ? "mdi:television" : "mdi:speaker")),
               h("div", { class: "hp-qrow-text" }, h("b", {}, st?.attributes.friendly_name || id), h("small", {}, [where(id), ctx.hass.entities?.[id]?.platform === "music_assistant" ? "Music Assistant" : ""].filter(Boolean).join(" · "))), sw);
           }));
-          add("rooms", section(t("players"), h("p", { class: "hp-muted small" }, t("set_players_hint")), fold(list, "players", t("players"))));
+          add("rooms", section(t("players"), h("p", { class: "hp-muted small" }, t("set_players_hint")),
+            row(t("media_by_room"), toggleSwitch(s.mediaByRoom === true, () => { S.update((x) => { x.mediaByRoom = s.mediaByRoom === true ? null : true; }); ctx.rerender?.(); draw(); }), t("media_by_room_hint")),
+            fold(list, "players", t("players"))));
         }
       }
       // Pools (A217): pick sensors, pump, heater and light by hand; the automatic choice stays as the default.
@@ -1290,6 +1386,33 @@ export function openSettings(ctx) {
         const total = POOL_PICKS.length * poolDevs.length;
         add("rooms", section(t("pool_title"), h("p", { class: "hp-muted small" }, t("pool_pick_hint")),
           fold(h("div", {}, ...rows), "poolpick", t("pool_title"), { reorder: false, isOn: (r) => r.dataset.picked === "1", summary: (n) => t("picked_n_of_m", { n, m: total }) })));
+      }
+      // Robot vacuums (A303, #218): the map, from the robot's device or picked by hand.
+      const robots = [...new Set(Object.values(ctx.hass.entities || {}).filter((e) => e.entity_id?.startsWith("vacuum.") && e.device_id && !e.hidden && ctx.hass.states[e.entity_id]).map((e) => e.device_id))];
+      if (robots.length) {
+        const nameOf = (id) => entityName(ctx.hass, id);
+        add("rooms", section(t("vac_robots"), h("p", { class: "hp-muted small" }, t("vac_map_hint")), ...robots.map((dev) => {
+          const d = ctx.hass.devices?.[dev];
+          const auto = vacuumMap(ctx.hass, dev);
+          const autoText = auto ? t("set_energy_auto", { name: nameOf(auto.id) }) : "–";
+          let mine = s.vacPick?.[dev]?.map || null;
+          const face = () => [icon(mine ? "mdi:pencil-outline" : "mdi:auto-fix"), h("span", {}, mine ? nameOf(mine) : autoText)];
+          const b = h("button", { class: "hp-chip hp-pool-pick" }, ...face());
+          b.addEventListener("click", () => entityPickDialog(ctx, { title: t("vac_map"), items: mapCandidates(ctx.hass, dev), ic: "mdi:map-outline",
+            heads: { device: d?.name_by_user || d?.name || t("vac_robots"), image: t("vac_map_images"), camera: t("cameras") }, current: mine, autoText, onPick: (id) => {
+              mine = id;
+              S.update((x) => {
+                const all = { ...(x.vacPick || {}) };
+                if (id) all[dev] = { map: id };
+                else delete all[dev];
+                x.vacPick = Object.keys(all).length ? all : null;
+              });
+              b.replaceChildren(...face());
+            } }));
+          const r = row(d?.name_by_user || d?.name || t("vac_robots"), b);
+          r.classList.add("stack");
+          return r;
+        })));
       }
       // Cars (A231, #148): a fuel sensor and a picture of its own, picked by hand.
       const cars = carDevices(ctx.hass);
@@ -2209,7 +2332,7 @@ function entityPickDialog(ctx, { title, items, heads, current, autoText, onPick,
   const render = () => {
     const q = search.value.trim().toLowerCase();
     const hits = items.filter((x) => (q ? `${full(x.id)} ${x.id}`.toLowerCase().includes(q) : x.group !== "other")).slice(0, 150);
-    const rows = q ? [] : [pickRow(null, t("automatic"), autoText, "mdi:auto-fix", !current)];
+    const rows = q || autoText == null ? [] : [pickRow(null, t("automatic"), autoText, "mdi:auto-fix", !current)];
     let head = null;
     for (const x of hits) {
       if (x.group !== head) { head = x.group; rows.push(h("div", { class: "hp-add-group" }, heads[x.group] || "")); }

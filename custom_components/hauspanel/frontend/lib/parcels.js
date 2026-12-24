@@ -126,6 +126,18 @@ export function parcelChipText(hass, incoming, delivered, now = new Date()) {
   return "";
 }
 
+/**
+ * Whether a parcel comes today: its planned day is today, or it is out for delivery (which only ever
+ * happens on the day). Drives the optional edge and blink on the chip (house setting parcelMark).
+ */
+export function comesToday(p, now = new Date()) {
+  if (p?.status === "out_for_delivery") return true;
+  const from = p?.planned_from ? new Date(p.planned_from) : null;
+  const to = p?.planned_to ? new Date(p.planned_to) : null;
+  const d = from && !Number.isNaN(+from) ? from : to && !Number.isNaN(+to) ? to : null;
+  return !!d && d.toDateString() === new Date(now).toDateString();
+}
+
 /** "Today 14:00–16:00", "Fri 12 Dec", or nothing when the carrier hasn't said. */
 export function parcelWhen(hass, p, now = new Date()) {
   const from = p.planned_from ? new Date(p.planned_from) : null;

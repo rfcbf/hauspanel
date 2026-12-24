@@ -3,7 +3,7 @@
 // and Settings → Look can switch back to the classic popups altogether.
 import { ruleOff } from "./rules.js";
 import { h, icon, domainOf, slider, toggleSwitch, entityName, formatTime, sensorCelsius, climateCelsius, fmtState, bindTapHold } from "./util.js";
-import { isOn, hideMatcher, roomClimate, shownAreas, isOutsideArea } from "./model.js";
+import { isOn, hideMatcher, roomClimate, shownAreas, isOutsideArea, lightsToTurnOn } from "./model.js";
 import { openClimateSheet } from "./catsheets.js";
 import { openSheet } from "./dialogs.js";
 import { hazardInfo, entityIcon, confirmFirst } from "./domains.js";
@@ -540,7 +540,7 @@ export function openLightOverview(ctx, lights, openClassic, byRoom) {
     const count = h("small", { class: "hp-lc-count" });
     const sw = toggleSwitch(false, () => {
       const any = r.ids.some((id) => isOn(ctx.hass.states[id]));
-      ctx.hass.callService("light", any ? "turn_off" : "turn_on", { entity_id: r.ids });
+      ctx.hass.callService("light", any ? "turn_off" : "turn_on", { entity_id: any ? r.ids : lightsToTurnOn(ctx.settings.s, r.ids) });
     });
     const lamps = r.ids.map((id) => {
       const ic = icon("mdi:lightbulb-outline");

@@ -1,10 +1,11 @@
 // HausPanel: a dashboard for Home Assistant that builds itself.
 import { moveDefaultPanel } from "./lib/defaultpanel.js";
+import { openAssist } from "./lib/assist.js";
 import { isLight, litVars, LIGHT_BACKGROUNDS, backgroundOf } from "./lib/look.js";
 import { weatherLayer, fxKind, fxOn } from "./lib/weatherfx.js";
 import { isLinkKey, linkOf, linkList, openLink } from "./lib/links.js";
 import { h, icon, formatTime, formatDate, fireHass, debounce, formatNumber, memoBox, typingIn, movedPath } from "./lib/util.js";
-import { setHueGroups, buildModel, registrySignature, isOn, roomHasContent, visiblePersons, countedLights, securityLabelHidden, dedupeSensorGroups } from "./lib/model.js";
+import { setHueGroups, setMapCameras, buildModel, registrySignature, isOn, roomHasContent, visiblePersons, countedLights, securityLabelHidden, dedupeSensorGroups } from "./lib/model.js";
 import { Settings } from "./lib/store.js";
 import { renderHome, renderRooms, renderPage, specialTiles, byHomeOrder } from "./lib/layouts.js";
 import { SIDE_DEFAULTS, sideShownOn, sideFolded } from "./lib/sidepanel.js";
@@ -31,6 +32,7 @@ import { openGate, isGate } from "./lib/gate.js";
 import { openWallbox, wallboxOf } from "./lib/wallbox.js";
 import { openGoodNight } from "./lib/goodnight.js";
 import { openRoomPopup } from "./lib/roompop.js";
+import { playerLabels } from "./lib/players.js";
 import { openBaby, isBabyCam } from "./lib/baby.js";
 import { loadPlugLinks } from "./lib/usage.js";
 import { securityView, cameraEditor, openSecuritySheet, setSecAllowSource, openSecurity } from "./lib/securityview.js";
@@ -377,8 +379,9 @@ class HausPanelElement extends HTMLElement {
   }
 
   _buildModel() {
-    this._hideSig = JSON.stringify(this.settings.s.hide || {}) + (this.settings.s.hueGroups ? "|hue" : "");
+    this._hideSig = JSON.stringify(this.settings.s.hide || {}) + (this.settings.s.hueGroups ? "|hue" : "") + JSON.stringify(this.settings.s.vacPick || 0);
     setHueGroups(this.settings.s.hueGroups);
+    setMapCameras(this.settings.s.vacPick);
     return buildModel(this._hass, this.settings.s.hide);
   }
 
@@ -391,7 +394,7 @@ class HausPanelElement extends HTMLElement {
       this._hass = this._ruled(this._rawHass);
       this._sig = registrySignature(this._hass, this.settings.s.hide);
       this.model = this._buildModel();
-    } else if (JSON.stringify(this.settings.s.hide || {}) + (this.settings.s.hueGroups ? "|hue" : "") !== this._hideSig) this.model = this._buildModel();
+    } else if (JSON.stringify(this.settings.s.hide || {}) + (this.settings.s.hueGroups ? "|hue" : "") + JSON.stringify(this.settings.s.vacPick || 0) !== this._hideSig) this.model = this._buildModel();
     this._rerenderSoon();
   }
 
@@ -640,6 +643,11 @@ class HausPanelElement extends HTMLElement {
   agendaButtons() {
     const row = h("div", { class: "hp-head-row" });
     const hdr = this.settings.s.header;
+    if (hdr.assist && this._hass?.states && (this._hass.config?.components || ["conversation"]).includes("conversation")) {
+      const b = h("button", { class: "hp-icon-btn", "aria-label": "Assist", title: "Assist", onclick: () => openAssist(this) }, icon("mdi:message-processing-outline"));
+      b.dataset.kind = "assist";
+      row.append(b);
+    }
     if (!agendaShown(hdr, "calendar") && !agendaShown(hdr, "reminders")) return row;
     if (agendaShown(hdr, "calendar") && this.agenda.calendars().length) {
       const b = h("button", { class: "hp-icon-btn", "aria-label": t("calendar"), onclick: () => openCalendar(this) }, icon("mdi:calendar-blank-outline"), h("span", { class: "hp-badge" }));
@@ -663,6 +671,7 @@ class HausPanelElement extends HTMLElement {
     for (const row of this._agendaBtns) {
       for (const b of row.children) {
         const badge = b.querySelector(".hp-badge");
+        if (!badge) continue;
         if (b.dataset.kind === "cal") badge.textContent = ev ? String(ev) : "";
         if (b.dataset.kind === "rem") {
           badge.textContent = items ? String(items) : "";
@@ -725,7 +734,9 @@ class HausPanelElement extends HTMLElement {
       // The same players the rooms show (model.media): no twin a Music Assistant player stands for, no copies.
       const shown = new Set(m.media);
       let groups = this._roomGroups("media", (a) => a.all.filter((id) => shown.has(id)), { addDomains: ["media_player"] });
-      if (!this.editing) {
+      const roomOf = (id) => m.areaById.get(m.areaOf[id])?.name || "";
+      // One grid, or by room when that is picked (Settings → Rooms → Players, #197).
+      if (!this.editing && !this.settings.s.mediaByRoom) {
         // One grid instead of a heading per room (most rooms have one speaker): playing first, then on, then off.
         const rank = (id) => {
           const s = this._hass.states[id]?.state;
@@ -734,15 +745,15 @@ class HausPanelElement extends HTMLElement {
         const ids = [...new Set(groups.flatMap((g) => this.settings.arrange(g.container, g.items).items.filter((k) => !k.startsWith("sep:"))))];
         const order = new Map(ids.map((id, i) => [id, i]));
         ids.sort((a, b) => rank(a) - rank(b) || order.get(a) - order.get(b));
-        groups = ids.length ? [{ container: "media:all", title: t("players"), items: ids, sort: null }] : [];
+        groups = ids.length ? [{ container: "media:all", title: t("players"), items: ids, sort: null, roomOf }] : [];
       }
       const top = h("div", { class: "hp-top" });
       const active = this._activePlayer();
       if (active) {
         const view = playerView(this, active, { compact: true });
         this.live.push(view);
-        const pick = h("div", { class: "hp-player-pick" }, m.media.map((id) => {
-          const b = h("button", { class: `hp-chip ${id === active ? "active" : ""}` }, this._hass.states[id]?.attributes.friendly_name || id);
+        const pick = h("div", { class: "hp-player-pick" }, playerLabels(this._hass, m.media, roomOf).map(({ id, label, room }) => {
+          const b = h("button", { class: `hp-chip ${id === active ? "active" : ""}` }, label, room ? h("small", {}, room) : null);
           b.addEventListener("click", () => {
             this._player = id;
             this.rerender();

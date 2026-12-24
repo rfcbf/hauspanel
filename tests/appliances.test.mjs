@@ -697,3 +697,35 @@ test("A242: a washer from Home Connect Direct runs, is done and is off by its pr
   hass.states["sensor.wm_betrieb"].state = "inactive";
   assert.equal(readAppliance(hass, a).phase, "off");
 });
+
+test("A300: a Miele washer is found by its status sensor, which has no ending; an oven is not (#212)", () => {
+  const e = (dev, key) => ({ device_id: dev, platform: "miele", translation_key: key });
+  const hass = fakeHass({
+    areas: { bath: { area_id: "bath", name: "Bath" }, kitchen: { area_id: "kitchen", name: "Kitchen" } },
+    devices: { w: { id: "w", area_id: "bath", name: "Waschmaschine", model: "Washing machine" }, o: { id: "o", area_id: "kitchen", name: "Herd oben", model: "Oven" } },
+    entities: {
+      "sensor.waschmaschine": e("w", "status"), "sensor.waschmaschine_programm": e("w", "program_id"), "sensor.waschmaschine_restzeit": e("w", "remaining_time"),
+      "sensor.waschmaschine_ende": e("w", "finish"), "sensor.waschmaschine_programmphase": e("w", "program_phase"),
+      "sensor.herd_oben": e("o", "status"), "sensor.herd_oben_restzeit": e("o", "remaining_time"),
+    },
+    states: {
+      "sensor.waschmaschine": "in_use", "sensor.waschmaschine_programm": "cottons", "sensor.waschmaschine_restzeit": { state: "42", attributes: { unit_of_measurement: "min" } },
+      "sensor.waschmaschine_ende": "unknown", "sensor.waschmaschine_programmphase": "rinse",
+      "sensor.herd_oben": "in_use", "sensor.herd_oben_restzeit": { state: "10", attributes: { unit_of_measurement: "min" } },
+    },
+  });
+  const [a] = appliancesIn(hass, "bath");
+  assert.equal(a.state, "sensor.waschmaschine");
+  assert.equal(a.program, "sensor.waschmaschine_programm");
+  assert.equal(a.end, "sensor.waschmaschine_ende");
+  assert.equal(readAppliance(hass, a).left, 42);
+  assert.match(applianceText(hass, a), /42/);
+  assert.equal(appliancesIn(hass, "kitchen").length, 0);
+  assert.equal(runningAppliances(hass).length, 1);
+  const phase = (s) => { hass.states["sensor.waschmaschine"].state = s; return readAppliance(hass, a).phase; };
+  assert.deepEqual(["in_use", "pause", "rinse_hold", "program_interrupted", "program_ended", "waiting_to_start", "programmed", "off", "idle"].map(phase),
+    ["run", "pause", "pause", "pause", "done", "later", "later", "off", "off"]);
+  // Another integration's "status" key says nothing.
+  hass.entities["sensor.waschmaschine"].platform = "other";
+  assert.equal(appliancesIn(hass, "bath").length, 0);
+});

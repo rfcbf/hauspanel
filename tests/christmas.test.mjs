@@ -118,6 +118,26 @@ test("the chip: only when switched on, then in Christmas time, otherwise only wh
   assert.equal(xmasChipShown(h3, ["light.christmas_tree"], new Date(2026, 10, 17), { from: "11-15" }), true);
 });
 
+test("Christmas time by a switch: on means Christmas time, whatever the date; gone or unavailable falls back to the dates", () => {
+  const h4 = fakeHass({ states: { "input_boolean.xmas_time": "on", "switch.deko_mode": "off", "binary_sensor.xmas_dead": "unavailable", "light.christmas_tree": "off" } });
+  assert.equal(xmasSeason(new Date(2026, 6, 15), { entity: "input_boolean.xmas_time" }, h4), true);
+  assert.equal(xmasSeason(new Date(2026, 11, 24), { entity: "switch.deko_mode", from: "11-01" }, h4), false);
+  // Missing or unavailable: the dates decide again.
+  assert.equal(xmasSeason(new Date(2026, 11, 24), { entity: "switch.gone" }, h4), true);
+  assert.equal(xmasSeason(new Date(2026, 6, 15), { entity: "binary_sensor.xmas_dead" }, h4), false);
+  assert.equal(xmasSeason(new Date(2026, 11, 24), { entity: "binary_sensor.xmas_dead" }, h4), true);
+  // Without hass the dates count too.
+  assert.equal(xmasSeason(new Date(2026, 11, 24), { entity: "input_boolean.xmas_time" }), true);
+  // An automation counts while it is enabled; schedules and calendars by their plain on/off too.
+  const h5 = fakeHass({ states: { "automation.christmas_lights": "on", "automation.xmas_off": "off", "schedule.advent": "on" } });
+  assert.equal(xmasSeason(new Date(2026, 6, 15), { entity: "automation.christmas_lights" }, h5), true);
+  assert.equal(xmasSeason(new Date(2026, 11, 24), { entity: "automation.xmas_off" }, h5), false);
+  assert.equal(xmasSeason(new Date(2026, 6, 15), { entity: "schedule.advent" }, h5), true);
+  // The chip follows the switch.
+  assert.equal(xmasChipShown(h4, ["light.christmas_tree"], new Date(2026, 6, 15), { entity: "input_boolean.xmas_time" }), true);
+  assert.equal(xmasChipShown(h4, ["light.christmas_tree"], new Date(2026, 11, 24), { entity: "switch.deko_mode" }), false);
+});
+
 test("the general switch: off until someone switches it on", () => {
   assert.equal(xmasEnabled({}), false);
   assert.equal(xmasEnabled({ xmas: { add: ["light.x"] } }), false);

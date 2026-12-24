@@ -559,16 +559,34 @@ def ws_settings_subscribe(
         ps = _settings(hass)
         if changed != panel or ps is None:
             return
-        own = ps.personal.get((panel, user_id))
         # Someone else's own copy: not for this screen. Shared settings while this user has their own: only
         # their rules count here, so the own copy goes out again with them.
         if owner is not None and owner != user_id:
             return
+        if (panel, user_id) in ps.personal:
+            send(ps, revision)
+        else:
+            # Not looked at since the integration was loaded: read the own copy first, never send the shared
+            # settings to someone who has their own (#105).
+            hass.async_create_task(load_and_send(ps, revision))
+
+    async def load_and_send(ps: PanelSettings, revision: int) -> None:
+        await ps.async_personal(hass, panel, user_id)
+        if msg["id"] in connection.subscriptions:
+            send(ps, revision)
+
+    @callback
+    def send(ps: PanelSettings, revision: int) -> None:
+        own = ps.personal.get((panel, user_id))
         store = own if own is not None else ps.shared[panel]
         connection.send_message(
             websocket_api.event_message(
                 msg["id"],
-                {"settings": _with_rules_for(ps, panel, store, connection.user), "revision": revision},
+                {
+                    "settings": _with_rules_for(ps, panel, store, connection.user),
+                    "revision": revision,
+                    "personal": own is not None,
+                },
             )
         )
 

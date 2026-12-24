@@ -192,8 +192,28 @@ const SKODA_SLOTS = [
   ["charging", "switch", ["charging"]],
   ["mileage", "sensor", ["mileage"]],
 ];
+// Tesla from the core tesla_fleet integration and from teslemetry (A282, #194), which use the same keys. Checked
+// against their source (sensor.py, binary_sensor.py, number.py, lock.py, climate.py, device_tracker.py, cover.py):
+// "minutes_to_full_charge" is a moment, the cable a binary_sensor, charging the enum "charging_state". The charge
+// port has a lock of its own ("charge_port_latch") and the trip a tracker of its own ("route"): neither is the car's.
+const TESLA = ["tesla_fleet", "teslemetry"];
+const TESLA_SLOTS = [
+  ["battery", "sensor", ["charge_state_battery_level"]],
+  ["range", "sensor", ["charge_state_battery_range"]],
+  ["chargeState", "sensor", ["charge_state_charging_state"]],
+  ["chargePower", "sensor", ["charge_state_charger_power"]],
+  ["chargeLeft", "sensor", ["charge_state_minutes_to_full_charge"]],
+  ["chargeLimit", "number", ["charge_state_charge_limit_soc"]],
+  ["cable", "binary_sensor", ["charge_state_conn_charge_cable"]],
+  ["mileage", "sensor", ["vehicle_state_odometer"]],
+  ["outside", "sensor", ["climate_state_outside_temp"]],
+  ["inside", "sensor", ["climate_state_inside_temp"]],
+  ["lock", "lock", ["vehicle_state_locked"]],
+  ["climate", "climate", ["driver_temp"]],
+  ["tracker", "device_tracker", ["location"]],
+];
 /** Integrations whose cars are read by translation_key, which never changes with the language. */
-const KNOWN = { [VW]: VW_SLOTS, [STELLANTIS]: STELLANTIS_SLOTS, [KIA]: KIA_SLOTS, [SMART]: SMART_SLOTS, [NISSAN]: NISSAN_SLOTS, [TOYOTA]: TOYOTA_SLOTS, [SKODA]: SKODA_SLOTS };
+const KNOWN = { [VW]: VW_SLOTS, [STELLANTIS]: STELLANTIS_SLOTS, [KIA]: KIA_SLOTS, [SMART]: SMART_SLOTS, [NISSAN]: NISSAN_SLOTS, [TOYOTA]: TOYOTA_SLOTS, [SKODA]: SKODA_SLOTS, [TESLA[0]]: TESLA_SLOTS, [TESLA[1]]: TESLA_SLOTS };
 
 /**
  * What was picked by hand for a car (A231, #148, house setting carPick { [device]: { fuel, image } }): a fuel
@@ -273,6 +293,8 @@ export function carSlots(hass, dev) {
   if (platform === KIA && base.battery && hass.entities?.[base.battery]?.translation_key === KIA_12V) delete base.battery;
   // Nor is a smart's (A212).
   for (const k of Object.keys(base)) if (platform === SMART && SMART_12V.test(hass.entities?.[base[k]]?.translation_key || "")) delete base[k];
+  // What a Tesla doesn't have must not be filled with the charge port's lock, the trip's tracker and the like.
+  if (TESLA.includes(platform)) return out;
   // A petrol Nissan (no drive battery): its fuel range is the range (A231); an electric one the range with the
   // air conditioning off, or on when that is all it reports (A221).
   if (platform === NISSAN && out.frange && !out.battery) out.range = out.frange;
@@ -309,25 +331,49 @@ export const carCharging = (hass, s) => /^(dc_)?charging$|^laden$/i.test(hass.st
  */
 const TRUNK = /trunk|tailgate|kofferraum|heckklappe/i;
 const BONNET = /bonnet|hood|motorhaube/i;
+const TESLA_LIDS = { vehicle_state_rt: "car_trunk", vehicle_state_ft: "car_bonnet" };
 export function carOpenings(hass, dev) {
   const open = new Set();
+  const tesla = TESLA.includes(carPlatform(hass, dev));
   const plain = [];
   const diag = [];
   for (const e of Object.values(hass.entities || {})) {
-    if (e.device_id !== dev || !e.entity_id.startsWith("binary_sensor.")) continue;
+    if (e.device_id !== dev) continue;
+    // A Tesla's trunk and front trunk are covers.
+    if (tesla && TESLA_LIDS[e.translation_key] && hass.states[e.entity_id]?.state === "open") open.add(TESLA_LIDS[e.translation_key]);
+    if (!e.entity_id.startsWith("binary_sensor.")) continue;
     if (e.entity_category && e.entity_category !== "diagnostic") continue;
     const st = hass.states[e.entity_id];
     const dc = st?.attributes?.device_class;
     const what = `${e.translation_key || ""} ${e.entity_id}`;
     if (dc === "lock") {
       if (!BONNET.test(what)) (e.entity_category ? diag : plain).push(st);
-    } else if (!e.entity_category && st?.state === "on") {
+    } else if ((!e.entity_category || tesla) && st?.state === "on") {
       if (dc === "door") open.add(TRUNK.test(what) ? "car_trunk" : BONNET.test(what) ? "car_bonnet" : "car_door");
       else if (dc === "window") open.add("car_window");
     }
   }
   const locks = plain.length ? plain : diag;
   return { open: [...open], locks: locks.length, unlocked: locks.filter((st) => st.state === "on").length };
+}
+
+/** Does the car say anything about its doors and windows? */
+export function carHasContacts(hass, dev, s) {
+  if (["doors", "windows", "trunk", "bonnet"].some((k) => hass.states[s[k]] && hass.states[s[k]].attributes?.device_class !== "lock")) return true;
+  const tesla = TESLA.includes(carPlatform(hass, dev));
+  return Object.values(hass.entities || {}).some((e) => e.device_id === dev && e.entity_id.startsWith("binary_sensor.") && (!e.entity_category || (tesla && e.entity_category === "diagnostic"))
+    && ["door", "window"].includes(hass.states[e.entity_id]?.attributes?.device_class));
+}
+
+/**
+ * The tiles of the car popup (#157, #148): doors and windows only with contacts, service only with a sensor, and
+ * the distance today and this month in the places that leaves.
+ */
+export function carTiles(hass, dev, s) {
+  const has = (k) => !!hass.states[s[k]];
+  const out = ["lock", ...(carHasContacts(hass, dev, s) ? ["open"] : []), "km", ...(has("inspDays") || has("inspKm") ? ["service"] : [])];
+  for (const k of ["distToday", "distMonth"]) if (out.length < 4 && has(k)) out.push(k);
+  return out;
 }
 
 /** Cars: a device with a range sensor and a location, or one from a known integration (Volkswagen, Stellantis). */
@@ -408,7 +454,11 @@ export function openCar(ctx, dev) {
   const sOpen = stat("mdi:car-door", t("car_doors"));
   const sKm = stat("mdi:counter", t("car_mileage"));
   const sService = stat("mdi:wrench-clock", t("car_service"));
-  const stats = h("div", { class: "hp-app-stats hp-pr-stats" }, sLock, sOpen, sKm, sService);
+  const sToday = stat("mdi:calendar-today", `${t("car_distance")} · ${t("today")}`);
+  const sMonth = stat("mdi:calendar-month-outline", `${t("car_distance")} · ${t("car_this_month")}`);
+  // Only what this car has data for (#157, #148).
+  const tiles = carTiles(hass, dev, s);
+  const stats = h("div", { class: "hp-app-stats hp-pr-stats" }, ...tiles.map((k) => ({ lock: sLock, open: sOpen, km: sKm, service: sService, distToday: sToday, distMonth: sMonth })[k]));
   const trip = h("div", { class: "hp-car-trip" });
   const hints = h("div", { class: "hp-app-hints" });
 
@@ -460,7 +510,9 @@ export function openCar(ctx, dev) {
     const fr = num(hs, s.frange);
     range.replaceChildren(
       h("div", { class: "total" }, h("b", {}, r != null ? fmt(hs, r) : "–"), h("small", {}, "km")),
-      h("div", { class: "split" }, ...(er != null ? [h("span", { class: "e" }, icon("mdi:lightning-bolt"), `${fmt(hs, er)} km`)] : []), ...(fr != null ? [h("span", { class: "f" }, icon("mdi:gas-station"), `${fmt(hs, fr)} km`)] : [])));
+      // Without an electric range the petrol one is the whole range again: then just say what the number is (#157, #148).
+      er == null || (er === r && fr == null) ? h("div", { class: "split" }, t("wb_range"))
+        : h("div", { class: "split" }, h("span", { class: "e" }, icon("mdi:lightning-bolt"), `${fmt(hs, er)} km`), ...(fr != null ? [h("span", { class: "f" }, icon("mdi:gas-station"), `${fmt(hs, fr)} km`)] : [])));
     const lim = num(hs, s.chargeLimit);
     const left = chargeLeftMin(hs, s.chargeLeft);
     const pw = num(hs, s.chargePower);
@@ -492,18 +544,25 @@ export function openCar(ctx, dev) {
     const tk = num(hs, s.tripKm);
     const dToday = num(hs, s.distToday);
     const dMonth = num(hs, s.distMonth);
+    sToday.set(dToday != null ? `${fmt(hs, dToday)} km` : "–");
+    sMonth.set(dMonth != null ? `${fmt(hs, dMonth)} km` : "–");
+    // What has a tile of its own isn't said again below.
+    const rToday = tiles.includes("distToday") ? null : dToday;
+    const rMonth = tiles.includes("distMonth") ? null : dMonth;
     trip.replaceChildren(...(tk != null ? [h("div", { class: "hp-label" }, t("car_last_trip")),
       h("div", { class: "row" }, h("span", {}, icon("mdi:map-marker-distance"), `${fmt(hs, tk)} km`), h("span", {}, icon("mdi:timer-outline"), `${fmt(hs, num(hs, s.tripMin))} min`),
         ...(num(hs, s.tripFuel) != null ? [h("span", {}, icon("mdi:gas-station-outline"), `${fmt(hs, num(hs, s.tripFuel), 1)} l/100`)] : []))]
-      : dToday != null || dMonth != null ? [h("div", { class: "hp-label" }, t("car_distance")),
-        h("div", { class: "row" }, ...(dToday != null ? [h("span", {}, icon("mdi:calendar-today"), `${t("today")} ${fmt(hs, dToday)} km`)] : []),
-          ...(dMonth != null ? [h("span", {}, icon("mdi:calendar-month-outline"), `${t("car_this_month")} ${fmt(hs, dMonth)} km`)] : []))] : []));
+      : rToday != null || rMonth != null ? [h("div", { class: "hp-label" }, t("car_distance")),
+        h("div", { class: "row" }, ...(rToday != null ? [h("span", {}, icon("mdi:calendar-today"), `${t("today")} ${fmt(hs, rToday)} km`)] : []),
+          ...(rMonth != null ? [h("span", {}, icon("mdi:calendar-month-outline"), `${t("car_this_month")} ${fmt(hs, rMonth)} km`)] : []))] : []));
     const list = [];
     if (opens.length) list.push(hint("mdi:car-door", t("car_open_hint", { what: opens.join(", ") }), true));
     if (hasLock && !locked) list.push(hint("mdi:lock-open-variant-outline", t("car_unlocked_hint")));
     if (days != null && days < 30) list.push(hint("mdi:wrench-outline", t("car_service_soon", { n: fmt(hs, days) })));
     const upd = hs.states[s.updated]?.state;
-    if (upd && live(hs, s.updated)) list.push(h("div", { class: "hp-car-updated" }, icon("mdi:update"), t("car_updated", { when: ago(hs, upd) }), num(hs, s.outside) != null ? ` · ${fmt(hs, num(hs, s.outside), 0)}° ${t("car_outside")}` : ""));
+    if (!s.updated && (num(hs, s.inside) != null || num(hs, s.outside) != null)) list.push(h("div", { class: "hp-car-updated" }, icon("mdi:thermometer"), [[s.inside, "car_inside"], [s.outside, "car_outside"]]
+      .filter(([id]) => num(hs, id) != null).map(([id, k]) => `${fmt(hs, num(hs, id), 0)}° ${t(k)}`).join(" · ")));
+    if (upd && live(hs, s.updated)) list.push(h("div", { class: "hp-car-updated" }, icon("mdi:update"), t("car_updated", { when: ago(hs, upd) }), num(hs, s.outside) != null ? ` · ${fmt(hs, num(hs, s.outside), 0)}° ${t("car_outside")}` : "", num(hs, s.inside) != null ? ` · ${fmt(hs, num(hs, s.inside), 0)}° ${t("car_inside")}` : ""));
     hints.replaceChildren(...list);
     if (clim) {
       const on = hs.states[s.climate]?.state && hs.states[s.climate].state !== "off";

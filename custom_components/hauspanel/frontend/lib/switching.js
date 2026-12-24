@@ -5,6 +5,7 @@
 import { entityName, isUnavailable } from "./util.js";
 import { t } from "./i18n.js";
 import { askBeforeSwitch } from "./domains.js";
+import { lightsToTurnOn } from "./model.js";
 import { toast } from "./dialogs.js";
 
 export const BATCH = 3; // lamps per call
@@ -111,4 +112,4 @@ export async function switchMany(ctx, domain, service, ids, { wait = sleep, chec
  * is nothing to tap twice on a button that means "everything" (#115).
  */
 export const switchLights = (ctx, ids, on) =>
-  switchMany(ctx, "light", on ? "turn_on" : "turn_off", ids.filter((id) => !askBeforeSwitch(ctx, id)));
+  switchMany(ctx, "light", on ? "turn_on" : "turn_off", (on ? lightsToTurnOn(ctx.settings?.s, ids) : ids).filter((id) => !askBeforeSwitch(ctx, id)));

@@ -4,7 +4,7 @@ import { entityIcon, stateText, HAZARD, hazardInfo } from "./domains.js";
 import { candidateEntities, isOutdoorRoom, OUTSIDE, hideMatcher } from "./model.js";
 import { warningInfo, warningLine, openWarnings } from "./warnings.js";
 import { haNotes, haNotesOn, notesLine, openHaNotes } from "./hanotes.js";
-import { openSheet } from "./dialogs.js";
+import { openSheet, detailsDialog } from "./dialogs.js";
 import { t } from "./i18n.js";
 import { windowsOf, windowAjar } from "./windows.js";
 
@@ -332,12 +332,17 @@ function hazardBattPill(ctx, item) {
  */
 export const noticeClears = (id, entry) => domainOf(id) === "input_boolean" && entry?.check !== false;
 
+const noticeEntry = (ctx, id) => (ctx.settings?.s?.notices || []).find((n) => n.id === id);
+/** A helper set to show only opens without a switch or timers (#196), anything else its details. */
+const openPlainNotice = (ctx, id, entry) => (domainOf(id) === "input_boolean" && entry?.check === false ? detailsDialog(ctx, id, { readOnly: true }) : ctx.openDetails(id));
+
 /** One notice as a pill: tap opens the details, a weather warning its own text; a helper switch is cleared with its icon. */
 function noticePill(ctx, id) {
   const ic = icon("mdi:bell-outline");
   const name = h("b", {});
   const sub = h("small", {});
-  const clear = noticeClears(id, (ctx.settings?.s?.notices || []).find((n) => n.id === id));
+  const entry = noticeEntry(ctx, id);
+  const clear = noticeClears(id, entry);
   const lead = clear ? h("button", { class: "hp-onpill-ic", "aria-label": t("notice_done"), title: t("notice_done") }, ic) : h("span", { class: "hp-onpill-ic" }, ic);
   const el = h("div", { class: "hp-onpill notice on", role: "button", tabindex: "0", dataset: { key: id } }, lead, h("div", { class: "hp-onpill-text" }, name, sub));
   const room = ctx.model.areaById.get(ctx.model.areaOf[id])?.name;
@@ -350,7 +355,7 @@ function noticePill(ctx, id) {
   }
   // A weather or civil-protection warning says more than its state: the headline below, the full text on a tap.
   let warns = [];
-  const open = () => (warns.length ? openWarnings(ctx, id) : ctx.openDetails(id));
+  const open = () => (warns.length ? openWarnings(ctx, id) : openPlainNotice(ctx, id, entry));
   bindTapHold(el, { canStart: () => !ctx.editing, tap: open, hold: open });
   el.update = (hass) => {
     const st = hass.states[id];
@@ -374,7 +379,7 @@ const noticeState = (hass, id) => {
 };
 
 /** A tap on a notice: a weather warning shows its own text, anything else its details. */
-const openNotice = (ctx, id) => ((warningInfo(ctx.hass, id) || []).length ? openWarnings(ctx, id) : ctx.openDetails(id));
+const openNotice = (ctx, id) => ((warningInfo(ctx.hass, id) || []).length ? openWarnings(ctx, id) : openPlainNotice(ctx, id, noticeEntry(ctx, id)));
 
 /** The group popup: one line per notice of the group that shows right now, with its state. */
 export function openNoticeGroup(ctx, entry) {
@@ -391,7 +396,7 @@ export function openNoticeGroup(ctx, entry) {
       const state = h("small", {});
       // A helper is cleared right here, like the tick on its own pill.
       let done = null;
-      if (domainOf(id) === "input_boolean") {
+      if (noticeClears(id, noticeEntry(ctx, id))) {
         done = h("button", { class: "hp-round ghost small", "aria-label": t("notice_done"), title: t("notice_done") }, icon("mdi:check"));
         done.addEventListener("click", (e) => { e.stopPropagation(); ctx.hass.callService("input_boolean", "turn_off", { entity_id: id }); });
       }

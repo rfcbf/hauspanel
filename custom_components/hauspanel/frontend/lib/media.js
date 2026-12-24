@@ -335,6 +335,21 @@ async function loadPlaylists(hass) {
   return r?.response?.items || [];
 }
 
+/** What can be opened to its songs: playlists and albums (their address says so). */
+export const canOpenTracks = (p) => /:\/\/(playlist|album)\//.test(p?.uri || "");
+
+/** The songs of an opened playlist or album from Home Assistant's media browser: [{ uri, name, artist, image }]. */
+export function browseTracks(res) {
+  const out = [];
+  for (const c of res?.children || []) {
+    if (!c?.media_content_id || !c.title || c.can_play === false || c.can_expand) continue;
+    // Music Assistant names a song "Artist - Title" (music_assistant/media_browser.py, build_item).
+    const cut = c.title.indexOf(" - ");
+    out.push({ uri: c.media_content_id, name: cut > 0 ? c.title.slice(cut + 3) : c.title, artist: cut > 0 ? c.title.slice(0, cut) : "", image: c.thumbnail || null });
+  }
+  return out;
+}
+
 /** Cover if the item has one, the icon of its kind otherwise. */
 function mediaThumb(p, fallback) {
   const box = h("span", { class: "hp-pl-ic" });
@@ -358,6 +373,43 @@ function playlistPicker(ctx, entityId) {
   let items = [];
   let found = null;
   let seq = 0;
+  // An opened playlist or album (#140): its songs, a tap plays one now, the small button puts it next.
+  let opened = null;
+  const playTrack = async (tr, enqueue) => {
+    try {
+      await ctx.hass.callService("music_assistant", "play_media", { media_id: tr.uri, media_type: "track", enqueue }, { entity_id: twin });
+      ctx.toast(t(enqueue === "next" ? "next_x" : "playing_x", { name: tr.name }));
+    } catch {
+      ctx.toast(t("play_failed"));
+    }
+  };
+  const drawOpen = () => {
+    const { p, tracks } = opened;
+    const back = h("button", { class: "hp-chip hp-pl-back" }, icon("mdi:chevron-left"), h("span", {}, p.name));
+    back.addEventListener("click", () => { opened = null; draw(); });
+    const list = !tracks ? [h("div", { class: "hp-muted small" }, t("loading"))]
+      : !tracks.length ? [h("div", { class: "hp-muted small" }, t("nothing_found"))]
+        : tracks.slice(0, 200).map((tr) => {
+          const b = h("button", { class: "hp-pl" }, mediaThumb(tr, "mdi:music-note"),
+            h("span", { class: "hp-pl-text" }, h("span", { class: "hp-pl-name" }, tr.name), tr.artist ? h("span", { class: "hp-pl-sub" }, tr.artist) : null));
+          b.addEventListener("click", () => playTrack(tr, "play"));
+          const next = h("button", { class: "hp-round ghost hp-pl-more", "aria-label": t("play_next"), title: t("play_next") }, icon("mdi:playlist-play"));
+          next.addEventListener("click", () => playTrack(tr, "next"));
+          return h("div", { class: "hp-pl-item" }, b, next);
+        });
+    box.replaceChildren(back, h("div", { class: "hp-pl-tracks" }, ...list));
+    box.scrollTop = 0;
+  };
+  const openList = async (p) => {
+    const mine = opened = { p, tracks: null };
+    drawOpen();
+    try {
+      mine.tracks = browseTracks(await ctx.hass.callWS({ type: "media_player/browse_media", entity_id: twin, media_content_id: p.uri, media_content_type: p.media_type || "playlist" }));
+    } catch {
+      mine.tracks = [];
+    }
+    if (opened === mine) drawOpen();
+  };
   const row = (p, fallback) => {
     const sub = mediaArtists(p);
     const b = h("button", { class: "hp-pl" }, mediaThumb(p, fallback),
@@ -374,9 +426,13 @@ function playlistPicker(ctx, entityId) {
         ctx.toast(t("play_failed"));
       }
     });
-    return b;
+    if (!canOpenTracks(p)) return b;
+    const more = h("button", { class: "hp-round ghost hp-pl-more", "aria-label": t("show_songs"), title: t("show_songs") }, icon("mdi:chevron-right"));
+    more.addEventListener("click", () => openList(p));
+    return h("div", { class: "hp-pl-item" }, b, more);
   };
   const draw = () => {
+    if (opened) return;
     const q = search.value.trim().toLowerCase();
     const mine = items.filter((p) => !q || p.name.toLowerCase().includes(q));
     const groups = q ? groupResults(found, mine) : (mine.length ? [{ kind: "playlist", items: mine }] : []);
@@ -392,6 +448,7 @@ function playlistPicker(ctx, entityId) {
   // Typing also searches Spotify (and the other sources), after a short pause.
   let timer = null;
   search.addEventListener("input", () => {
+    opened = null;
     draw();
     clearTimeout(timer);
     const q = search.value.trim();

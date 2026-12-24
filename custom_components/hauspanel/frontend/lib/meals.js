@@ -4,6 +4,7 @@
 // event titled with the recipe. The card shows the coming seven days, one line per day, today on top.
 import { h, icon, formatDate } from "./util.js";
 import { t } from "./i18n.js";
+import { getWhenReady } from "./conn.js";
 
 export const MEALS_KEY = "card:meals";
 /** The kinds in the order of a day. */
@@ -64,7 +65,7 @@ function load(ctx, done) {
   const from = new Date();
   from.setHours(0, 0, 0, 0);
   const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 7);
-  Promise.all(cals.map((cal) => ctx.hass.callApi("GET", `calendars/${cal.id}?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`)
+  Promise.all(cals.map((cal) => getWhenReady(() => ctx.hass, `calendars/${cal.id}?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`)
     .then((list) => (list || []).map((e) => ({ kind: cal.kind, summary: e.summary, start: e.start }))).catch(() => [])))
     .then((lists) => { c.events = lists.flat(); c.at = Date.now(); })
     .finally(() => { c.busy = false; for (const fn of [...c.wait]) fn(); });

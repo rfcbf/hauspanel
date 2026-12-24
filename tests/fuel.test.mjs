@@ -52,8 +52,8 @@ test("the cheapest open station; closed and unavailable ones do not count", () =
 
 test("the choice of fuel and stations; E10 and all stations by default; a chip that starts on", () => {
   const hass = house(station("aral", { e5: 1.8, e10: 1.7 }), station("shell", { e5: 1.75, e10: 1.69 }));
-  assert.deepEqual(fuelPrefs({}), { kind: "e10", kinds: ["e10"], stations: null });
-  assert.deepEqual(fuelPrefs({ fuel: { kind: "diesel", stations: [] } }), { kind: "diesel", kinds: ["diesel"], stations: null });
+  assert.deepEqual(fuelPrefs({}), { kind: "e10", kinds: ["e10"], stations: null, chip: "station" });
+  assert.deepEqual(fuelPrefs({ fuel: { kind: "diesel", stations: [] } }), { kind: "diesel", kinds: ["diesel"], stations: null, chip: "station" });
   assert.equal(fuelPrefs({ fuel: { kind: "lpg" } }).kind, "e10");
   const p = fuelPrefs({ fuel: { kind: "e5", stations: ["aral"] } });
   assert.deepEqual(pickedStations(hass, p).map((s) => s.dev), ["aral"]);
@@ -139,4 +139,13 @@ test("A251: tapping a chip stores only that chip, so a changed default reaches e
   const src = (await readFile(new URL(LIB + "layouts.js"), "utf8")) + (await readFile(new URL(LIB + "settings.js"), "utf8"));
   assert.doesNotMatch(src, /x\.cats = \{ \.\.\.CAT_DEFAULTS/);
   assert.doesNotMatch(src, /x\.cats = \{ \.\.\.cats,/);
+});
+
+test("A293: with one fuel the chip can show the price alone (#201)", () => {
+  const hass = house(station("aral", { e5: 1.8, e10: 1.739 }));
+  const full = fuelChipText(hass, fuelPrefs({ fuel: { kind: "e10" } }));
+  assert.match(full, / · /);
+  assert.equal(fuelChipText(hass, fuelPrefs({ fuel: { kind: "e10", chip: "price" } })), full.split(" · ")[0]);
+  const two = { kinds: ["e5", "e10"] };
+  assert.equal(fuelChipText(hass, fuelPrefs({ fuel: { ...two, chip: "price" } })), fuelChipText(hass, fuelPrefs({ fuel: two })), "several fuels: unchanged");
 });

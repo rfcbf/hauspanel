@@ -126,3 +126,9 @@ test("A267: the phone header and the tablet header both carry the calendar and r
   assert.match(body("_renderHeader"), /this\.agendaButtons\(\)/);
   assert.match(body("_renderPhoneHeader"), /this\.agendaButtons\(\)/);
 });
+
+test("A283: what a helper set to show only offers: no tick, on its own and in its group (#196)", async () => {
+  const { noticeClears } = await import(LIB + "notices.js");
+  const list = [{ id: "input_boolean.a", group: "G" }, { id: "input_boolean.b", group: "G", check: false }, { id: "binary_sensor.c", group: "G" }];
+  assert.deepEqual(list.filter((n) => noticeClears(n.id, n)).map((n) => n.id), ["input_boolean.a"]);
+});

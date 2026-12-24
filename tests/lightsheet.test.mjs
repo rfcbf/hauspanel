@@ -12,6 +12,7 @@ test("A256: white glass becomes ink, warm white text becomes dark, solid white s
   assert.equal(lightBody("color: rgba(247,239,233,.6)"), "color: rgba(43,33,37,.6)");
   assert.equal(lightBody("background: rgba(255,255,255,.85)"), null, "a white button stays white");
   assert.equal(lightBody("color: #fff; background: var(--hp-glass)"), null);
+  assert.equal(lightBody("background: #2a2228"), "background: #fcf9fa", "the entries of a dropdown (A276)");
   assert.equal(inkAlpha(0.01), 0.03);
   assert.equal(inkAlpha(0.4), 0.24);
 });

@@ -36,7 +36,7 @@ export function fuelPrefs(s) {
   // same everywhere; an old `kind` counts as a list of one, so a panel set up before is unchanged (#68).
   const picked = new Set((Array.isArray(f.kinds) ? f.kinds : []).filter((k) => FUEL_KINDS.includes(k)));
   const kinds = picked.size ? FUEL_KINDS.filter((k) => picked.has(k)) : [FUEL_KINDS.includes(f.kind) ? f.kind : "e10"];
-  return { kinds, kind: kinds[0], stations: Array.isArray(f.stations) && f.stations.length ? f.stations : null };
+  return { kinds, kind: kinds[0], stations: Array.isArray(f.stations) && f.stations.length ? f.stations : null, chip: f.chip === "price" ? "price" : "station" };
 }
 
 /** The stations picked in the settings. */
@@ -75,9 +75,10 @@ export const priceText = (hass, v) => (v == null ? "–" : `${formatNumber(hass,
 export function fuelChipText(hass, prefs) {
   const stations = pickedStations(hass, prefs);
   const kinds = prefs.kinds?.length ? prefs.kinds : [prefs.kind];
-  // One fuel: the price and where, as before.
+  // One fuel: the price and where, or just the price if the settings say so (#201).
   if (kinds.length === 1) {
     const best = cheapestFuel(hass, stations, kinds[0]);
+    if (best && prefs.chip === "price") return priceText(hass, best.price);
     return best ? `${priceText(hass, best.price)} · ${best.name}` : t("fuel_none_open");
   }
   // Several: the station name would not fit next to two or three prices, so each fuel is named short

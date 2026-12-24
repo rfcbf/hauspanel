@@ -282,3 +282,105 @@ test("A243: a sensor's pickup goes when the calendar has the same bin that day; 
   assert.equal(chipWhat(list), "4 pickups");
   assert.equal(chipWhat([]), "");
 });
+
+// --- Bins marked as taken out by hand (wasteCleared) ----------------------------------------------
+test("a bin tapped as taken out leaves the chip; the other bin of that day and the next pickup stay", async () => {
+  const { pickupId, openPickups, toggleCleared, keepCleared, chipPickups } = await import(LIB + "waste.js");
+  const now = new Date(2026, 11, 16, 19, 0);
+  const day = (n) => new Date(2026, 11, 16 + n);
+  const key = (n) => { const d = day(n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const p = (n, what) => ({ day: day(n), key: key(n), what, kind: "x", color: "#000" });
+  const list = [p(1, "Biotonne"), p(1, "Gelber Sack"), p(15, "Biotonne")];
+
+  assert.equal(pickupId(list[0]), `${key(1)}|biotonne`);
+  let cleared = toggleCleared([], list[0], now);
+  assert.deepEqual(cleared, [`${key(1)}|biotonne`]);
+  assert.deepEqual(openPickups(list, cleared).map((x) => x.what), ["Gelber Sack", "Biotonne"], "only tomorrow's Biotonne goes");
+  assert.deepEqual(chipPickups(openPickups(list, cleared), null, now).map((x) => x.what), ["Gelber Sack"]);
+
+  cleared = toggleCleared(cleared, list[1], now);
+  assert.deepEqual(chipPickups(openPickups(list, cleared), null, now), [], "both out: the chip has nothing left for tomorrow");
+
+  // A second tap takes it back.
+  assert.deepEqual(toggleCleared(cleared, list[1], now), [`${key(1)}|biotonne`]);
+  // Nothing marked: the list as it is.
+  assert.equal(openPickups(list, undefined), list);
+  // Old marks are dropped, so the setting never grows; nonsense goes too.
+  assert.deepEqual(keepCleared([`${key(-1)}|biotonne`, `${key(0)}|papier`, `${key(1)}|biotonne`, 42, null], now), [`${key(0)}|papier`, `${key(1)}|biotonne`]);
+});
+
+test("the mark is the bin's name in any case, with the calendar's spaces", async () => {
+  const { pickupId } = await import(LIB + "waste.js");
+  assert.equal(pickupId({ key: "2026-12-17", what: " Gelber Sack " }), "2026-12-17|gelber sack");
+});
+
+test("wasteCleared belongs to the house, like the done time", async () => {
+  const { HOUSE_KEYS } = await import(LIB + "store.js");
+  assert.ok(HOUSE_KEYS.includes("wasteCleared"));
+});
+
+// --- Bins linked to entities (wasteLinks) ---------------------------------------------------------
+const linkCase = async () => {
+  const w = await import(LIB + "waste.js");
+  const day = (n) => new Date(2026, 11, 16 + n);
+  const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const p = (n, what) => ({ day: day(n), key: key(day(n)), what, ...w.wasteKind(what) });
+  const st = (state, changed) => ({ state, attributes: {}, last_changed: changed.toISOString() });
+  return { w, day, p, st };
+};
+
+test("a bin linked with 'on = still to go out' is out once its helper went off from the day before", async () => {
+  const { w, day, p, st } = await linkCase();
+  const gelb = p(1, "Gelbe Tonne");
+  const links = { yellow: { entity: "input_boolean.mulltonne_gelbe_tonne", on: "due" } };
+  const at = (state, changed) => fakeHass({ states: { "input_boolean.mulltonne_gelbe_tonne": st(state, changed) } });
+  // The morning check switched it on: still to go out.
+  assert.equal(w.linkedOut(at("on", new Date(2026, 11, 16, 6)), links, gelb), false);
+  // Off since last week: that was the last pickup, not this one.
+  assert.equal(w.linkedOut(at("off", new Date(2026, 11, 9, 19)), links, gelb), false);
+  // Switched off this evening (Done in the notification, KNX): out.
+  assert.equal(w.linkedOut(at("off", new Date(2026, 11, 16, 19, 30)), links, gelb), true);
+  // The chip lets it go, the other bin of that day stays.
+  const rest = p(1, "Restabfall (bis 240l)");
+  const hass = at("off", new Date(2026, 11, 16, 19, 30));
+  assert.deepEqual(w.openPickups([gelb, rest], [], hass, links).map((x) => x.what), ["Restabfall (bis 240l)"]);
+});
+
+test("a bin linked with 'on = out' (default) is out while its entity is on, from the day before", async () => {
+  const { w, p, st } = await linkCase();
+  const bio = p(1, "Bioabfall");
+  const links = { bio: { entity: "binary_sensor.biotonne_draussen" } };
+  const at = (state, changed) => fakeHass({ states: { "binary_sensor.biotonne_draussen": st(state, changed) } });
+  assert.equal(w.linkedOut(at("on", new Date(2026, 11, 16, 18)), links, bio), true);
+  assert.equal(w.linkedOut(at("off", new Date(2026, 11, 16, 18)), links, bio), false);
+  assert.equal(w.linkedOut(at("on", new Date(2026, 11, 2, 18)), links, bio), false, "left on since two weeks ago");
+  // Unavailable or missing: the entity says nothing, the tap in the popup counts.
+  assert.equal(w.linkedOut(at("unavailable", new Date()), links, bio), null);
+  assert.equal(w.pickupOut(fakeHass({}), links, [w.pickupId(bio)], bio), true);
+});
+
+test("linked bins follow their entity even when ticked by hand; unlinked bins keep the tick", async () => {
+  const { w, p, st } = await linkCase();
+  const papier = p(1, "Altpapier");
+  const rest = p(1, "Restabfall");
+  const links = { paper: { entity: "input_boolean.papier", on: "due" } };
+  const hass = fakeHass({ states: { "input_boolean.papier": st("on", new Date(2026, 11, 16, 6)) } });
+  const cleared = [w.pickupId(papier), w.pickupId(rest)];
+  assert.deepEqual(w.openPickups([papier, rest], cleared, hass, links).map((x) => x.what), ["Altpapier"]);
+});
+
+test("the tap in the popup switches a linked helper the right way round; a sensor can't be switched", async () => {
+  const { w } = await linkCase();
+  assert.deepEqual(w.linkCall({ entity: "input_boolean.gelb", on: "due" }, true), ["input_boolean", "turn_off", { entity_id: "input_boolean.gelb" }]);
+  assert.deepEqual(w.linkCall({ entity: "input_boolean.gelb", on: "due" }, false), ["input_boolean", "turn_on", { entity_id: "input_boolean.gelb" }]);
+  assert.deepEqual(w.linkCall({ entity: "switch.tonne", on: "out" }, true), ["switch", "turn_on", { entity_id: "switch.tonne" }]);
+  assert.equal(w.linkCall({ entity: "binary_sensor.tonne", on: "out" }, true), null);
+  // Anything but a helper, switch or binary sensor is no link.
+  assert.equal(w.wasteLink({ yellow: { entity: "light.x" } }, { kind: "yellow" }), null);
+  assert.deepEqual(w.wasteLink({ yellow: { entity: "switch.x", on: "nonsense" } }, { kind: "yellow" }), { entity: "switch.x", on: "out" });
+});
+
+test("wasteLinks belongs to the house", async () => {
+  const { HOUSE_KEYS } = await import(LIB + "store.js");
+  assert.ok(HOUSE_KEYS.includes("wasteLinks"));
+});

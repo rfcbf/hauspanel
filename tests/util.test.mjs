@@ -124,3 +124,21 @@ test("A249: times follow the profile's time zone: server shows the home's zone, 
   assert.equal(formatDate(server, d, { weekday: "short" }), "Sat");
   assert.equal(formatTime(local, d), d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
 });
+
+test("A274: after a tap by touch the late click is swallowed once; a new touch or a mouse is left alone", async () => {
+  const { swallowTap, lateClick } = await import(`${LIB}/util.js`);
+  assert.equal(lateClick("touch"), true);
+  assert.equal(lateClick("pen"), true);
+  assert.equal(lateClick("mouse"), false);
+  assert.equal(lateClick(undefined), false);
+  const win = new EventTarget();
+  const click = () => { const e = new Event("click", { cancelable: true }); win.dispatchEvent(e); return e.defaultPrevented; };
+  assert.equal(swallowTap({ pointerType: "mouse" }, win), false);
+  assert.equal(click(), false);
+  swallowTap({ pointerType: "touch" }, win);
+  assert.equal(click(), true, "the click of the same tap");
+  assert.equal(click(), false, "the next one counts");
+  swallowTap({ pointerType: "touch" }, win);
+  win.dispatchEvent(new Event("pointerdown"));
+  assert.equal(click(), false, "a new touch is meant");
+});

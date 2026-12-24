@@ -106,3 +106,53 @@ test("A270: suction levels carry Home Assistant's name, the raw value without on
   assert.equal(fanLabel(hass, st, "turbo"), "turbo", "no name for this level");
   assert.equal(fanLabel({}, st, "max_plus"), "max_plus", "an older Home Assistant without the helper");
 });
+
+test("a robot over Matter gets its clean mode as chips, whatever the brand; other Matter devices' selects don't count", async () => {
+  const { vacuumSelects } = await import(LIB + "vacuum.js");
+  const hass = fakeHass({
+    states: {
+      "vacuum.ecodeebot": "docked",
+      "select.ecodeebot_reinigungsmodus": { state: "Vacuum & Mop", attributes: { options: ["Vacuum & Mop", "Vacuum-Only", "Mop after Vacuum"] } },
+      "select.washer_mode": { state: "Normal", attributes: { options: ["Normal", "Eco"] } },
+      "select.dishwasher_clean": { state: "Auto", attributes: { options: ["Auto"] } },
+    },
+    entities: {
+      "vacuum.ecodeebot": { device_id: "rvc", platform: "matter", translation_key: "vacuum" },
+      "select.ecodeebot_reinigungsmodus": { device_id: "rvc", platform: "matter", translation_key: "clean_mode" },
+      "select.washer_mode": { device_id: "washer", platform: "matter", translation_key: "mode" },
+      "select.dishwasher_clean": { device_id: "dish", platform: "matter", translation_key: "mode" },
+    },
+  });
+  assert.deepEqual(vacuumSelects(hass, "rvc"), ["select.ecodeebot_reinigungsmodus"]);
+  assert.deepEqual(vacuumSelects(hass, "washer"), []);
+  // Switched off in Home Assistant: no chips.
+  hass.entities["select.ecodeebot_reinigungsmodus"].disabled_by = "user";
+  assert.deepEqual(vacuumSelects(hass, "rvc"), []);
+});
+
+test("A303: the robot's map: by hand, its images (the selected one first), else its camera (#218)", async () => {
+  const { vacuumMap, mapCandidates } = await import(LIB + "vacuum.js");
+  const { buildModel, setMapCameras } = await import(LIB + "model.js");
+  const st = (state, name) => ({ state, attributes: { friendly_name: name } });
+  const hass = fakeHass({
+    devices: { v: { name: "Robot" } },
+    entities: {
+      "vacuum.r": { device_id: "v" }, "image.r_a": { device_id: "v", entity_category: "diagnostic" }, "image.r_b": { device_id: "v" },
+      "camera.r_map": { device_id: "v" }, "select.r_map": { device_id: "v", translation_key: "selected_map" }, "camera.yard": {},
+    },
+    states: { "vacuum.r": st("docked", "Robot"), "image.r_a": st("2026-12-01", "Robot Downstairs"), "image.r_b": st("2026-12-01", "Robot Upstairs"), "camera.r_map": st("idle", "Robot map"), "select.r_map": st("Upstairs", "Map"), "camera.yard": st("idle", "Yard") },
+  });
+  for (const [id, e] of Object.entries(hass.entities)) e.entity_id = id;
+  assert.deepEqual(vacuumMap(hass, "v"), { id: "image.r_b", all: ["image.r_b", "image.r_a"] });
+  assert.deepEqual(vacuumMap(hass, "v", "camera.yard"), { id: "camera.yard", all: ["camera.yard"] });
+  assert.equal(vacuumMap(hass, "v", "camera.gone").id, "image.r_b", "a pick that is gone doesn't count");
+  assert.deepEqual(mapCandidates(hass, "v").map((x) => x.group), ["device", "device", "device", "camera"]);
+  delete hass.states["image.r_a"]; delete hass.states["image.r_b"];
+  assert.equal(vacuumMap(hass, "v").id, "camera.r_map");
+  assert.equal(vacuumMap(hass, "other"), null);
+  setMapCameras({ v: { map: "camera.r_map" } });
+  const m = buildModel(hass, {});
+  setMapCameras(null);
+  assert.ok(m.security.includes("camera.yard") && !m.security.includes("camera.r_map"), "a map is no security camera");
+  assert.ok(buildModel(hass, {}).security.includes("camera.r_map"));
+});

@@ -4,6 +4,8 @@ import { h, icon, entityName, fmtState } from "./util.js";
 import { openMoreInfo } from "./domains.js";
 import { openSheet } from "./dialogs.js";
 import { t } from "./i18n.js";
+import { snapshotUrl } from "./camera.js";
+import { attachZoom } from "./zoom.js";
 import { num, live, slotsOf, stat, hint, level, btn, moreButton, fmt, durationMin } from "./popkit.js";
 
 const SLOTS = [
@@ -53,12 +55,15 @@ export function vacuumSlots(hass, dev) {
  * - Roborock (A238, #145; HA core roborock/select.py): mop intensity (often with an off), mop mode, cleaning mode (B01).
  * - Dreame (A258; Tasshack/dreame-vacuum, translation_key = the property's name): cleaning mode (sweep, mop, both), water volume.
  * - Ecovacs (A258; HA core ecovacs/select.py): work mode (vacuum, mop, both), water amount.
+ * - Matter (HA core matter/select.py, RVC Clean Mode cluster): the clean mode, whatever the maker (Ecovacs, Roborock,
+ *   Dreame …) calls its modes. Only the vacuum's own device is looked at, so a washer's mode on Matter stays out.
  * Fan speed is not here: the vacuum entity's own fan_speed chips cover it.
  */
 export const VACUUM_SELECTS = {
   roborock: ["mop_intensity", "mop_mode", "cleaning_mode"],
   dreame_vacuum: ["cleaning_mode", "water_volume"],
   ecovacs: ["work_mode", "water_amount"],
+  matter: ["clean_mode"],
 };
 export const ROBOROCK_SELECTS = VACUUM_SELECTS.roborock;
 export function vacuumSelects(hass, dev) {
@@ -97,6 +102,80 @@ export const pickedAreas = (picked, areas) => picked.filter((id) => areas.some((
 
 const PHASE = { cleaning: "run", returning: "home", paused: "pause", docked: "dock", idle: "idle", error: "error" };
 
+/**
+ * The robot's map (A303, #218): { id, all } or null. The one picked by hand, else the images of the same device
+ * (one per saved map; the map that is selected first, when the integration has a "selected_map" select like
+ * Roborock), else a camera of it.
+ */
+export function vacuumMap(hass, dev, pick) {
+  if (pick && hass.states[pick]) return { id: pick, all: [pick] };
+  if (!dev) return null;
+  const mine = Object.values(hass.entities || {}).filter((e) => e.device_id === dev && !e.hidden && hass.states[e.entity_id] && hass.states[e.entity_id].state !== "unavailable");
+  const of = (d) => mine.filter((e) => e.entity_id.startsWith(`${d}.`)).map((e) => e.entity_id).sort();
+  const images = of("image");
+  const all = images.length ? images : of("camera").slice(0, 1);
+  if (!all.length) return null;
+  const sel = mine.find((e) => e.entity_id.startsWith("select.") && e.translation_key === "selected_map");
+  const now = sel && String(hass.states[sel.entity_id].state).toLowerCase();
+  const active = now && all.find((id) => String(hass.states[id].attributes.friendly_name || "").toLowerCase().endsWith(now));
+  return { id: active || all[0], all: active ? [active, ...all.filter((x) => x !== active)] : all };
+}
+
+/** What can be picked as a map: images and cameras, those of the robot's device first. */
+export function mapCandidates(hass, dev) {
+  const nameOf = (id) => String(hass.states[id]?.attributes.friendly_name || id);
+  return Object.keys(hass.states).filter((id) => /^(image|camera)\./.test(id))
+    .map((id) => ({ id, group: hass.entities?.[id]?.device_id === dev ? "device" : id.startsWith("image.") ? "image" : "camera" }))
+    .sort((a, b) => ["device", "image", "camera"].indexOf(a.group) - ["device", "image", "camera"].indexOf(b.group) || nameOf(a.id).localeCompare(nameOf(b.id)));
+}
+
+/** The map on the floor's place: loads first, then swaps, and never asks with an old token (see camera.js). */
+function mapView(ctx, dev, floor) {
+  const map = vacuumMap(ctx.hass, dev, ctx.settings.s.vacPick?.[dev]?.map);
+  if (!map) return null;
+  let id = map.id;
+  let shown = "";
+  let asked = "";
+  const pic = h("img", { class: "hp-vac-map", alt: "", hidden: true });
+  const big = new Set();
+  const load = () => {
+    const url = snapshotUrl(ctx.hass.states[id]);
+    if (!url || url === asked) return;
+    asked = url;
+    const img = new Image();
+    img.onload = () => {
+      if (asked !== url) return;
+      shown = url;
+      pic.src = url;
+      pic.hidden = false;
+      floor.classList.add("mapped");
+      for (const b of big) b.src = url;
+    };
+    img.src = url;
+  };
+  floor.append(pic);
+  floor.addEventListener("click", () => {
+    if (!shown) return;
+    const img = h("img", { alt: "", src: shown, draggable: "false" });
+    const box = h("div", { class: "hp-vac-mapbig" }, img);
+    const sheet = openSheet(ctx, { title: t("vac_map"), subtitle: entityName(ctx.hass, id), cls: "vacmap", onClose: () => big.delete(img) });
+    big.add(img);
+    sheet.body.append(box);
+    attachZoom(box, img);
+  });
+  const chips = map.all.length > 1 ? h("div", { class: "hp-modes hp-pk-chips hp-vac-maps" }, ...map.all.map((m) => {
+    const b = h("button", { class: `hp-chip ${m === id ? "active" : ""}` }, icon("mdi:map-outline"), entityName(ctx.hass, m));
+    b.addEventListener("click", () => {
+      id = m;
+      for (const c of chips.children) c.classList.toggle("active", c === b);
+      load();
+    });
+    return b;
+  })) : null;
+  load();
+  return { load, chips };
+}
+
 export function openVacuum(ctx, entityId) {
   const hass = ctx.hass;
   const st = hass.states[entityId];
@@ -114,6 +193,8 @@ export function openVacuum(ctx, entityId) {
   const what = h("div", { class: "hp-app-prog" });
   const batt = h("div", { class: "hp-vac-batt" }, h("i"), h("span"));
   const hero = h("div", { class: "hp-app-hero hp-vac-hero" }, floor, h("div", { class: "hp-app-info" }, status, what, batt));
+
+  const mapped = mapView(ctx, dev, floor);
 
   const sArea = stat("mdi:texture-box", t("vac_area"));
   const sTime = stat("mdi:timer-outline", t("vac_time"));
@@ -201,12 +282,13 @@ export function openVacuum(ctx, entityId) {
     };
     return row;
   });
-  sheet.body.append(hero, stats, roomBox, fanList.length ? fans : "", ...pickRows, wear.length ? wearBox : "", hints, foot);
+  sheet.body.append(hero, mapped?.chips || "", stats, roomBox, fanList.length ? fans : "", ...pickRows, wear.length ? wearBox : "", hints, foot);
 
   const update = (hs) => {
     const v = hs.states[entityId];
     if (!v) return;
     const a = v.attributes;
+    mapped?.load();
     const phase = PHASE[v.state] || "idle";
     hero.dataset.phase = phase;
     const charging = /charg/i.test(hs.states[s.status]?.state || a["vacuum.status_desc"] || "") && !/complet/i.test(hs.states[s.status]?.state || a["vacuum.status_desc"] || "");

@@ -1,10 +1,11 @@
 // Energy page: what the house uses now, per day / week / month / year, what it costs, solar and the biggest consumers.
 // Everything comes from Home Assistant's own energy settings and long-term statistics.
-import { h, icon, formatNumber, formatDate, startOfDay, addDays, firstWeekday } from "./util.js";
+import { h, icon, formatNumber, formatDateHome, firstWeekday, haZone, zoneParts, zoneDate } from "./util.js";
 import { t } from "./i18n.js";
 import { waterSources, waterPricePerLitre, toLitres, litresText, openWater } from "./water.js";
 import { meterReadings, readingText, readingLabel, openMeters } from "./meters.js";
 import { batteryKey, batterySoc, socText, batterySources, batteryName } from "./battery.js";
+import { plugEntityFor } from "./usage.js";
 import { livePower, flowGraphic } from "./energyflow.js";
 
 const RANGES = ["day", "week", "month", "year"];
@@ -229,38 +230,36 @@ function price(ctx, m) {
   return Number.isFinite(v) ? v : null;
 }
 
-/** Start, end, statistics period and bucket count for a range, shifted by `offset` steps into the past. The week starts on `firstDay` (Home Assistant's setting, #174). */
-export function span(range, offset, firstDay = 1) {
-  const now = new Date();
+/**
+ * Start, end, statistics period and buckets for a range, shifted by `offset` steps into the past. The week starts on
+ * `firstDay` (Home Assistant's setting, #174). Everything counts in the zone `tz`, Home Assistant's own (#206).
+ */
+export function span(range, offset, firstDay = 1, tz = null, now = new Date()) {
+  const p = zoneParts(tz, now);
   let start;
-  let end;
-  let period;
+  let at; // the start of bucket n
+  let count;
+  let period = "day";
   if (range === "day") {
-    start = addDays(startOfDay(now), offset);
-    end = addDays(start, 1);
+    start = zoneDate(tz, p.y, p.m, p.d + offset);
     period = "hour";
+    // 23 or 25 hours on the days the clocks change.
+    count = Math.round((zoneDate(tz, p.y, p.m, p.d + offset + 1) - start) / 3600000);
+    at = (n) => (n < count ? new Date(start.getTime() + n * 3600000) : zoneDate(tz, p.y, p.m, p.d + offset + 1));
   } else if (range === "week") {
-    const d = startOfDay(now);
-    start = addDays(d, -((d.getDay() - firstDay + 7) % 7) + offset * 7);
-    end = addDays(start, 7);
-    period = "day";
+    const d = p.d - ((p.wd - firstDay + 7) % 7) + offset * 7;
+    count = 7;
+    at = (n) => zoneDate(tz, p.y, p.m, d + n);
   } else if (range === "month") {
-    start = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-    end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
-    period = "day";
+    count = new Date(Date.UTC(p.y, p.m + offset + 1, 0)).getUTCDate();
+    at = (n) => zoneDate(tz, p.y, p.m + offset, 1 + n);
   } else {
-    start = new Date(now.getFullYear() + offset, 0, 1);
-    end = new Date(start.getFullYear() + 1, 0, 1);
     period = "month";
+    count = 12;
+    at = (n) => zoneDate(tz, p.y + offset, n);
   }
-  const buckets = [];
-  for (let d = new Date(start); d < end;) {
-    buckets.push(new Date(d));
-    if (period === "hour") d.setHours(d.getHours() + 1);
-    else if (period === "day") d.setDate(d.getDate() + 1);
-    else d.setMonth(d.getMonth() + 1);
-  }
-  return { start, end, period, buckets };
+  const buckets = Array.from({ length: count }, (_, n) => at(n));
+  return { start: buckets[0], end: at(count), period, buckets };
 }
 
 async function fetchChanges(ctx, ids, start, end, period, convert = true) {
@@ -306,12 +305,18 @@ export function notMeasured(use, devices) {
   return use - sum(devices.filter((d) => !(d.parent && d.parent !== d.id && ids.has(d.parent))).map((d) => d.kwh));
 }
 
-function series(raw, id, buckets) {
+/** The bucket a moment falls into, or -1 before the first one. */
+export function bucketOf(buckets, ts) {
+  let i = buckets.length - 1;
+  while (i >= 0 && buckets[i].getTime() > ts) i--;
+  return i;
+}
+
+export function series(raw, id, buckets) {
   const out = new Array(buckets.length).fill(0);
-  const idx = new Map(buckets.map((b, i) => [b.getTime(), i]));
   for (const row of raw[id] || []) {
-    const i = idx.get(new Date(row.start).getTime());
-    if (i != null) out[i] = Math.max(0, row.change || 0);
+    const i = bucketOf(buckets, new Date(row.start).getTime());
+    if (i >= 0) out[i] += Math.max(0, row.change || 0);
   }
   return out;
 }
@@ -319,12 +324,13 @@ function series(raw, id, buckets) {
 async function loadData(ctx, range, offset) {
   const src = sources(ctx);
   const firstDay = firstWeekday(ctx.hass);
-  const sp = span(range, offset, firstDay);
+  const tz = haZone(ctx.hass);
+  const sp = span(range, offset, firstDay, tz);
   const ids = [...new Set([...src.meters.flatMap((m) => [m.from, m.to]).filter(Boolean), ...src.solar.map((s) => s.stat_energy_from), ...src.devices.map((d) => d.stat_consumption),
     ...src.battery.flatMap((b) => [b.from, b.to]).filter(Boolean)])];
   const now = new Date();
   // The current period is compared with the same stretch of time before it.
-  const prev = span(range, offset - 1, firstDay);
+  const prev = span(range, offset - 1, firstDay, tz);
   const prevEnd = offset === 0 ? new Date(prev.start.getTime() + (now - sp.start)) : prev.end;
   const mainIds = [...src.meters.map((m) => m.from), ...src.meters.map((m) => m.to).filter(Boolean), ...src.solar.map((s) => s.stat_energy_from),
     ...src.battery.flatMap((b) => [b.from, b.to]).filter(Boolean)];
@@ -474,9 +480,10 @@ function chart(ctx, data, range) {
   const fc = range === "day" ? data.forecast : null;
   const max = Math.max(0.001, ...stacks.map(sum), ...(fc || []));
   const info = h("div", { class: "hp-en-info" });
-  const label = (d) => (range === "day" ? `${String(d.getHours()).padStart(2, "0")}:00`
-    : range === "year" ? formatDate(ctx.hass, d, { month: "short" })
-      : formatDate(ctx.hass, d, { weekday: range === "week" ? "short" : undefined, day: "numeric", month: range === "month" ? "short" : undefined }));
+  const hourOf = (d) => zoneParts(haZone(ctx.hass), d).h;
+  const label = (d) => (range === "day" ? `${String(hourOf(d)).padStart(2, "0")}:00`
+    : range === "year" ? formatDateHome(ctx.hass, d, { month: "short" })
+      : formatDateHome(ctx.hass, d, { weekday: range === "week" ? "short" : undefined, day: "numeric", month: range === "month" ? "short" : undefined }));
   // Bars are plain boxes (not a stretched picture), so they keep their shape at any width.
   const bars = h("div", { class: "hp-en-bars" });
   const cols = [];
@@ -511,7 +518,7 @@ function chart(ctx, data, range) {
   // A few labels along the bottom.
   const every = range === "day" ? 3 : range === "month" ? 5 : 1;
   const axis = h("div", { class: "hp-en-axis" }, sp.buckets.map((d, i) => h("span", {}, i % every ? "" :
-    range === "day" ? String(d.getHours()) : range === "year" ? formatDate(ctx.hass, d, { month: "narrow" }) : range === "week" ? formatDate(ctx.hass, d, { weekday: "short" }) : String(d.getDate()))));
+    range === "day" ? String(hourOf(d)) : range === "year" ? formatDateHome(ctx.hass, d, { month: "narrow" }) : range === "week" ? formatDateHome(ctx.hass, d, { weekday: "short" }) : String(zoneParts(haZone(ctx.hass), d).d))));
   const legend = h("div", { class: "hp-en-legend" },
     ...src.meters.map((m, k) => h("span", {}, h("i", { style: { background: COLORS[k % COLORS.length] } }), m.name)),
     battOn ? h("span", {}, h("i", { style: { background: BATTERY } }), t("battery")) : null,
@@ -554,6 +561,23 @@ export function consumerRows(devices, all = false, limit = TOP_CONSUMERS) {
   return { shown, more: list.length - shown.length };
 }
 
+/**
+ * What a tap on a consumer opens (#200): the socket of the machine it measures, else the one switch on the same
+ * device as its energy sensor, else its power sensor, else the energy sensor itself. Null when Home Assistant has
+ * no such entity (a statistic from outside).
+ */
+export function consumerEntity(hass, d, pick = {}) {
+  const dev = hass.entities?.[d.id]?.device_id || hass.entities?.[d.rate]?.device_id;
+  if (dev) {
+    const plug = plugEntityFor(hass, dev, pick);
+    if (plug && hass.states[plug]) return plug;
+    // A strip with several switches: none of them is clearly the one that is measured here.
+    const sw = Object.values(hass.entities).filter((e) => e.device_id === dev && e.entity_id.startsWith("switch.") && !e.entity_category && !e.hidden && hass.states[e.entity_id]);
+    if (sw.length === 1) return sw[0].entity_id;
+  }
+  return [d.rate, d.id].find((id) => id && hass.states[id]) || null;
+}
+
 function consumers(ctx, data, mainPrice) {
   const { devices, cur } = data;
   // Opened stays open while the page is up, also through the refresh every few minutes.
@@ -575,6 +599,14 @@ function consumers(ctx, data, mainPrice) {
     const row = h("div", { class: "hp-en-row" },
       h("div", { class: "hp-en-row-top" }, h("b", {}, d.name), live, h("span", {}, kwh(ctx, d.kwh)), mainPrice != null ? h("small", {}, money(ctx, d.kwh * mainPrice)) : null),
       h("div", { class: "hp-en-bar" }, h("i", { style: { width: `${(d.kwh / max) * 100}%` } })));
+    const target = consumerEntity(ctx.hass, d, ctx.settings?.s?.plugPick);
+    if (target) {
+      row.classList.add("tap");
+      row.setAttribute("role", "button");
+      row.tabIndex = 0;
+      row.addEventListener("click", () => ctx.openDetails(target));
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter") ctx.openDetails(target); });
+    }
     row.update = (hass) => {
       const txt = d.rate && hass.states[d.rate] ? watts(ctx, hass.states[d.rate]) : "";
       if (live.textContent !== txt) live.textContent = txt;
@@ -672,10 +704,10 @@ function liveRow(ctx, src) {
 }
 
 function rangeTitle(ctx, range, sp, offset) {
-  if (range === "day") return offset === 0 ? t("today") : offset === -1 ? t("yesterday") : formatDate(ctx.hass, sp.start, { weekday: "short", day: "numeric", month: "short" });
-  if (range === "week") return offset === 0 ? t("this_week") : `${formatDate(ctx.hass, sp.start, { day: "numeric", month: "short" })} – ${formatDate(ctx.hass, addDays(sp.end, -1), { day: "numeric", month: "short" })}`;
-  if (range === "month") return formatDate(ctx.hass, sp.start, { month: "long", year: "numeric" });
-  return String(sp.start.getFullYear());
+  if (range === "day") return offset === 0 ? t("today") : offset === -1 ? t("yesterday") : formatDateHome(ctx.hass, sp.start, { weekday: "short", day: "numeric", month: "short" });
+  if (range === "week") return offset === 0 ? t("this_week") : `${formatDateHome(ctx.hass, sp.start, { day: "numeric", month: "short" })} – ${formatDateHome(ctx.hass, sp.buckets[sp.buckets.length - 1], { day: "numeric", month: "short" })}`;
+  if (range === "month") return formatDateHome(ctx.hass, sp.start, { month: "long", year: "numeric" });
+  return String(zoneParts(haZone(ctx.hass), sp.start).y);
 }
 
 /** The page. Keeps its range and step on ctx so a redraw stays where it was. */
@@ -711,7 +743,7 @@ export function energyView(ctx) {
     const my = ++seq;
     seg.querySelectorAll("button").forEach((b, i) => b.classList.toggle("active", RANGES[i] === st.range));
     nextB.disabled = st.offset >= 0;
-    title.textContent = rangeTitle(ctx, st.range, span(st.range, st.offset, firstWeekday(ctx.hass)), st.offset);
+    title.textContent = rangeTitle(ctx, st.range, span(st.range, st.offset, firstWeekday(ctx.hass), haZone(ctx.hass)), st.offset);
     body.classList.add("loading");
     let data;
     try {

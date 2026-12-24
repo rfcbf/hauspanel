@@ -52,6 +52,7 @@ export function editToggle(ctx, key) {
 export function editChip(ctx, key, kind, areaName, after) {
   if (kind === "power") return powerChip(ctx, key, areaName, after);
   if (kind === "tap") return tapChip(ctx, key, areaName, after);
+  if (kind === "allon") return allOnChip(ctx, key, areaName, after);
   if (kind === "confirm") return confirmChip(ctx, key, areaName, after);
   const on = kind === "count" ? isUncounted(ctx, key) : isMeter(ctx, key);
   const text = kind === "count" ? (on ? t("not_counted") : t("counts_short")) : on ? t("meter_short") : t("switch_short");
@@ -79,6 +80,20 @@ function tapChip(ctx, key, areaName, after, cls = "hp-chip small") {
     e.stopPropagation();
     ctx.settings.toggleTapToggle(key);
     ctx.toast(`${entityName(ctx.hass, key, areaName)}: ${on ? t("now_tap_opens") : t("now_tap_switches")}`);
+    after?.();
+  });
+  return btn;
+}
+
+/** The "with the others" button of a lamp: whether the room's light button switches it on too (#198). */
+function allOnChip(ctx, key, areaName, after) {
+  const out = !!ctx.settings.s.noTurnOn?.[key];
+  const btn = h("button", { class: `hp-chip small ${out ? "active" : ""}`, "aria-label": t("not_with_all"), title: t("not_with_all") },
+    icon(out ? "mdi:lightbulb-off-outline" : "mdi:lightbulb-group-outline"), h("span", {}, t(out ? "not_with_all" : "with_all")));
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    ctx.settings.toggleNoTurnOn(key);
+    ctx.toast(`${entityName(ctx.hass, key, areaName)}: ${t(out ? "now_with_all" : "now_not_with_all")}`);
     after?.();
   });
   return btn;
@@ -135,6 +150,7 @@ function tapOrOpen(ctx, entityId, el) {
 import { t } from "./i18n.js";
 import { withTimer, minutesLeft } from "./timers.js";
 import { keepSnapshot } from "./camera.js";
+import { dressTile } from "./tilepic.js";
 
 const TOGGLE_ROW = new Set(["light", "switch", "fan", "input_boolean", "humidifier", "siren", "climate", "water_heater", "cover", "valve", "media_player"]);
 
@@ -243,6 +259,9 @@ export function createTile(ctx, entityId, { size = 1, areaName, variant = "tile"
     });
     el.append(resize);
   }
+
+  // A picture of its own (#209); players and cameras already show one.
+  if (variant !== "row" && d !== "media_player" && d !== "camera") dressTile(ctx, el, entityId, entityName(ctx.hass, entityId, areaName));
 
   // Edit mode: sockets that measure power switch between "switchable" and "meter only".
   if (ctx.editing && variant !== "row" && d === "switch" && (meter || meterOf(ctx, entityId).power)) {
@@ -362,8 +381,6 @@ export function createTile(ctx, entityId, { size = 1, areaName, variant = "tile"
           : st.state === "closed" || pos <= 0 ? t("shades_closed") : pos >= 100 ? t("shades_open") : t("pct_open", { n: pos });
       if (el._coverBar) el._coverBar.style.width = `${Math.max(0, Math.min(100, pos))}%`;
     } else stateEl.textContent = timer ? withTimer(ctx, entityId, stateText(hass, st)) : stateText(hass, st);
-    const glow = d === "light" && on ? lightColor(st) : null;
-    el.style.setProperty("--hp-glow", glow || "");
     if (art && d !== "camera") {
       const pic = st.attributes.entity_picture_local || st.attributes.entity_picture;
       art.style.backgroundImage = pic && on ? `url("${pic}")` : "";

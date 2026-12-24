@@ -8,11 +8,11 @@ import { btn, twoTap } from "./popkit.js";
 import { leftText } from "./timers.js";
 import { t } from "./i18n.js";
 
-const RUN = new Set(["running", "run", "starting", "ending", "läuft", "active", "washing", "drying", "spinning", "rinsing"]);
-const PAUSE = new Set(["paused", "user_paused", "pause", "interrupted"]);
-const DONE = new Set(["finished", "clean", "anti_wrinkle"]);
-const LATER = new Set(["delay_wait", "delayedstart", "delayed_start"]);
-const NONE = new Set(["", "none", "off", "unknown", "unavailable", "detecting...", "auto_detect"]);
+const RUN = new Set(["running", "run", "starting", "ending", "läuft", "active", "washing", "drying", "spinning", "rinsing", "in_use"]);
+const PAUSE = new Set(["paused", "user_paused", "pause", "interrupted", "program_interrupted", "rinse_hold"]);
+const DONE = new Set(["finished", "clean", "anti_wrinkle", "program_ended"]);
+const LATER = new Set(["delay_wait", "delayedstart", "delayed_start", "waiting_to_start", "programmed"]);
+const NONE = new Set(["", "none", "off", "unknown", "unavailable", "detecting...", "auto_detect", "no_program", "not_running"]);
 
 /** Washer, dryer or dishwasher, from the device's name and model. */
 export function applianceKind(text) {
@@ -77,7 +77,7 @@ export function readAppliance(hass, s) {
 
 export function stateLabel(r) {
   if (r.phase === "run") return r.raw === "starting" ? t("app_starting") : r.raw === "ending" ? t("app_ending") : t("running");
-  if (r.phase === "pause") return r.raw === "interrupted" ? t("app_interrupted") : t("paused");
+  if (r.phase === "pause") return r.raw === "interrupted" || r.raw === "program_interrupted" ? t("app_interrupted") : t("paused");
   if (r.phase === "done") return r.raw === "anti_wrinkle" ? t("app_anti_wrinkle") : r.raw === "clean" ? t("app_clean") : t("app_finished");
   if (r.phase === "later") return t("starts_later");
   return r.raw === "ready" || r.raw === "idle" ? t("app_ready") : t("off");

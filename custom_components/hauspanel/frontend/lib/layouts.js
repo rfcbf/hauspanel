@@ -1,15 +1,17 @@
 // Layouts and the building blocks they share: home status, scenes, room cards, room view, room menu.
 import { isTodoKey, todoOfKey, todoCard, TODO_PREFIX } from "./todocard.js";
 import { MEALS_KEY, mealsCard, mealCalendars } from "./meals.js";
+import { WIFI_KEY, wifiCard, wifiInfo, addWifi } from "./wifi.js";
 import { isLinkKey, linkOf, linkTile, linkList, linkSub, createLink } from "./links.js";
 import { fuelStations, fuelPrefs, fuelChipText, openFuel } from "./fuel.js";
 import { ruleOff } from "./rules.js";
+import { getWhenReady } from "./conn.js";
 import { h, icon, formatNumber, formatTime, formatDate, bindTapHold, domainOf, entityName, isUnavailable, memo, climateCelsius, fmtState } from "./util.js";
 import { windowsOf, windowState, windowAjar, windowIcon } from "./windows.js";
 import { roomDoors, doorsOpen } from "./doors.js";
 import { isOn, roomPresence, camerasOf, presenceSkip, roomHasContent, dedupeGroups, countedLights, trackedOf, roomClimateTemp, cardPicture, shownAreas, homeRoomKeys, roomHidden, hideMatcher, isOutsideArea } from "./model.js";
 import { createTile, createSeparator, createScenePill } from "./tile.js";
-import { MEDIA, entityIcon, stateText, isShade, confirmFirst } from "./domains.js";
+import { MEDIA, entityIcon, stateText, isShade, confirmFirst, tapAction } from "./domains.js";
 import { watchSepRows, watchFavCols } from "./fit.js";
 import { sortable } from "./drag.js";
 import { t, currentLang } from "./i18n.js";
@@ -38,10 +40,10 @@ import { babyCamera, babyMotion, babyCry, babyAreaOf, openBaby } from "./baby.js
 import { doorbells } from "./doorbell.js";
 import { snapshotUrl } from "./camera.js";
 import { ago, since } from "./popkit.js";
-import { wasteSources, loadPickups, openWaste, whenText, chipPickups, wasteMarkKind, WASTE_MARKS, nextPickups, chipWhat } from "./waste.js";
+import { wasteSources, loadPickups, openWaste, whenText, chipPickups, wasteMarkKind, WASTE_MARKS, nextPickups, chipWhat, openPickups } from "./waste.js";
 import { noticesBlock, airLimits } from "./notices.js";
 import { xmasPrefs, xmasDevices, xmasChipShown, xmasEnabled, openChristmas, xmasOnNowFilter } from "./christmas.js";
-import { hasParcels, incomingParcels, deliveredParcels, parcelChipText, openParcels, shownParcels } from "./parcels.js";
+import { hasParcels, incomingParcels, deliveredParcels, parcelChipText, openParcels, shownParcels, comesToday } from "./parcels.js";
 import { switchLights } from "./switching.js";
 import { gridRate } from "./energy.js";
 import { modeIds, modesSummary, modesText, openModes } from "./modes.js";
@@ -68,7 +70,7 @@ const unifi = (ctx) => memo(ctx, "unifi", () => unifiNet(ctx.hass));
 const prints = (ctx, all) => memo(ctx, all ? "printersAll" : "printers", () => runningPrinters(ctx.hass, all ? { all: true } : undefined));
 const babyCam = (ctx) => memo(ctx, "babyCam", () => babyCamera(ctx));
 
-const exists = (ctx) => (k) => k.startsWith("sep:") || !!ctx.hass.states[k] || (isLinkKey(k) ? !!linkOf(ctx.settings.s, k) : false) || (isTodoKey(k) ? !!ctx.hass.states[todoOfKey(k)] : false) || (k === MEALS_KEY ? mealCalendars(ctx.hass).length > 0 : false) || (k.startsWith("bby:") ? !!babyCam(ctx) : k.startsWith("wbx:") ? boxes(ctx).includes(k.slice(4)) : /^(app|prn|car|pol|bel|hpu|net):/.test(k) && !!ctx.hass.devices?.[k.slice(4)]);
+const exists = (ctx) => (k) => k.startsWith("sep:") || !!ctx.hass.states[k] || (isLinkKey(k) ? !!linkOf(ctx.settings.s, k) : false) || (isTodoKey(k) ? !!ctx.hass.states[todoOfKey(k)] : false) || (k === MEALS_KEY ? mealCalendars(ctx.hass).length > 0 : false) || (k === WIFI_KEY ? !!wifiInfo(ctx.hass, ctx.settings.s.guestWifi) : false) || (k.startsWith("bby:") ? !!babyCam(ctx) : k.startsWith("wbx:") ? boxes(ctx).includes(k.slice(4)) : /^(app|prn|car|pol|bel|hpu|net):/.test(k) && !!ctx.hass.devices?.[k.slice(4)]);
 
 /** Lights and switches of a room, for counts, dots and the power button. */
 export function roomStats(ctx, area) {
@@ -175,9 +177,9 @@ export function statusBlock(ctx, { compact = false } = {}) {
  * The home at a glance: round category chips (light, climate, security, energy, today) and "All lights off".
  * Each chip leads to its page where there is one.
  */
-export const CAT_DEFAULTS = { light: true, climate: true, shades: true, security: true, energy: true, today: true, waste: true, parcels: true, fuel: true, maint: true, leave: true, modes: true, xmas: true, appliances: true, media: true };
+export const CAT_DEFAULTS = { light: true, climate: true, shades: true, security: true, energy: true, today: true, waste: true, parcels: true, fuel: true, maint: true, leave: true, modes: true, xmas: true, appliances: true, media: true, motion: false };
 
-export const CAT_ORDER = ["light", "climate", "shades", "security", "energy", "today", "waste", "parcels", "appliances", "media", "fuel", "maint", "leave", "modes", "xmas"];
+export const CAT_ORDER = ["light", "climate", "shades", "security", "energy", "today", "waste", "parcels", "appliances", "media", "motion", "fuel", "maint", "leave", "modes", "xmas"];
 
 export function homeCats(ctx) {
   const box = h("div", { class: "hp-cats" });
@@ -228,6 +230,10 @@ export function homeCats(ctx) {
   const players = () => playerLeads(ctx.hass, m.media.filter((id) => id.startsWith("media_player.")));
   const mediaRoom = (id) => m.areaById.get(m.areaOf[id])?.name || null;
   const media = players().length ? chip("media", "mdi:music-note-outline", t("tab_media"), () => openMediaOverview(ctx, players)) : null;
+  // Motion (#183): in how many rooms someone is; only in a house with such sensors, and off until asked for.
+  const motionRooms = (hs) => motionList(m.areas.filter((a) => a.id !== "_other" && !roomHidden(ctx.settings.s, a.id)).map((a) => ({
+    id: a.id, name: a.name, icon: a.icon, p: roomPresence(hs, a, trackedOf(ctx), camerasOf(ctx), presenceSkip(ctx, a.id)) })));
+  const motion = (show.motion || editing) && motionRooms(ctx.hass).length ? chip("motion", "mdi:motion-sensor", t("motion"), () => openMotion(ctx, motionRooms)) : null;
   // Maintenance only shows up when something needs looking after.
   const maint = chip("maint", "mdi:wrench-outline", t("maintenance"), () => openMaintenanceSheet(ctx));
   // Christmas: only when switched on (Settings → Home), and on Home only in Christmas time or while one of its devices is on.
@@ -312,11 +318,21 @@ export function homeCats(ctx) {
       parcels.val.textContent = parcelChipText(hass, coming, done) || "–";
       parcels.classList.toggle("active", coming.some((p) => p.status === "out_for_delivery" || p.status === "at_pickup_point"));
       parcels.classList.toggle("alert", coming.some((p) => p.status === "problem"));
+      // An edge, and a slow blink if asked for, while a parcel comes today (like the waste chip, #101).
+      const pMark = WASTE_MARKS.includes(ctx.settings.s.parcelMark) ? ctx.settings.s.parcelMark : "off";
+      const today = pMark !== "off" && coming.some((p) => comesToday(p));
+      parcels.classList.toggle("parcel-today", today);
+      parcels.classList.toggle("parcel-blink", today && pMark === "blink");
     }
     if (media) {
       const c = mediaChipText(hass, players(), mediaRoom);
       media.val.textContent = c.text;
       media.classList.toggle("active", c.on > 0);
+    }
+    if (motion) {
+      const k = motionRooms(hass).filter((r) => r.here).length;
+      motion.val.textContent = k ? t(k === 1 ? "one_room" : "n_rooms", { n: k }) : t("motion_quiet");
+      motion.classList.toggle("active", k > 0);
     }
     if (appliances) {
       const list = machines().map((a) => ({ name: a.name, ...readAppliance(hass, sensorsOf(hass, a.dev)) }));
@@ -343,11 +359,13 @@ export function homeCats(ctx) {
       const hide = JSON.stringify(ctx.settings.s.hide || {});
       if (!c || (Date.now() - c.at > 1800e3 || c.day !== day || c.hide !== hide) && !c.loading) {
         ctx._waste = { ...(c || { list: [] }), at: Date.now(), day, hide, loading: true };
-        loadPickups(hass, (cal, start, end) => hass.callApi("GET", `calendars/${cal}?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`), { hide: ctx.settings.s.hide })
+        loadPickups(hass, (cal, start, end) => getWhenReady(() => ctx.hass, `calendars/${cal}?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`), { hide: ctx.settings.s.hide })
           .then((list) => { ctx._waste = { list, at: Date.now(), day, hide, loading: false }; box.update(ctx.hass); })
           .catch(() => { ctx._waste = { ...ctx._waste, loading: false }; });
       }
-      const list = ctx._waste?.list || [];
+      const all = ctx._waste?.list || [];
+      // Bins marked as taken out in the popup don't count for the chip any more.
+      const list = openPickups(all, ctx.settings.s.wasteCleared, hass, ctx.settings.s.wasteLinks);
       const soonDays = chipPickups(list, ctx.settings.s.wasteDone);
       // Set to stay, the chip is on Home all the time and names the next pickup, but it only stands
       // out from the day before — otherwise it would shout about a pickup that is a week away (#108).
@@ -360,7 +378,7 @@ export function homeCats(ctx) {
       if (first) {
         waste.val.textContent = `${whenText(hass, first.day)}: ${chipWhat(same)}`;
         waste.style.setProperty("--bin", first.color);
-      } else waste.val.textContent = list[0] ? whenText(hass, list[0].day) : "–";
+      } else waste.val.textContent = list[0] ? whenText(hass, list[0].day) : all[0] ? whenText(hass, all[0].day) : "–";
       // An edge, red on the day and orange the day before, and a slow blink if asked for (#101).
       // In lite mode the stylesheet stops every animation anyway, as does reduced motion.
       const markMode = WASTE_MARKS.includes(ctx.settings.s.wasteMark) ? ctx.settings.s.wasteMark : "off";
@@ -445,6 +463,41 @@ export const PRESENCE_LOOK = {
   car: ["mdi:car", "rp_motion_car"],
   animal: ["mdi:paw", "rp_motion_pet"],
 };
+
+/**
+ * The rooms with a presence or motion sensor for the Motion chip (#183): where someone is first, then where a car or
+ * an animal is seen, then the quiet ones, the most recently quiet on top. [{ id, name, icon, p }] → with `here`.
+ */
+export function motionList(rooms) {
+  const rank = (r) => (r.here ? 0 : r.p.on ? 1 : 2);
+  return rooms.filter((r) => r.p).map((r) => ({ ...r, here: r.p.on && (r.p.kind || "person") === "person" }))
+    .sort((a, b) => rank(a) - rank(b) || (b.p.on ? 0 : b.p.since - a.p.since) || a.name.localeCompare(b.name));
+}
+
+/** The Motion chip's popup: every such room, live; a tap opens the room. */
+function openMotion(ctx, roomsNow) {
+  const sheet = openSheet(ctx, { title: t("motion"), cls: "qsheet" });
+  const list = h("div", { class: "hp-qlist" });
+  sheet.body.append(list);
+  let sig = "";
+  const draw = (hass) => {
+    const rooms = roomsNow(hass);
+    // Redrawn when something changes or a minute has passed, not with every state in the house.
+    const next = `${Math.floor(Date.now() / 60000)}|${rooms.map((r) => `${r.id}${r.p.on}${r.p.kind}${r.p.since}`).join()}`;
+    if (next === sig) return;
+    sig = next;
+    list.replaceChildren(...rooms.map((r) => {
+      const row = h("div", { class: `hp-qrow ${r.here ? "on" : ""}`, role: "button", tabindex: "0" },
+        h("span", { class: "hp-qrow-ic" }, icon(r.p.on ? PRESENCE_LOOK[r.p.kind]?.[0] || "mdi:account" : r.icon || "mdi:texture-box")),
+        h("div", { class: "hp-qrow-text" }, h("b", {}, r.name),
+          h("small", {}, r.p.on ? t(PRESENCE_LOOK[r.p.kind]?.[1] || "rp_motion_now") : r.p.since ? t("motion_quiet_for", { d: since(r.p.since) }) : t("motion_quiet"))));
+      row.addEventListener("click", () => openRoomPopup(ctx, r.id));
+      return row;
+    }));
+  };
+  draw(ctx.hass);
+  sheet.updaters.push(draw);
+}
 
 /** The little badge on a room card, in the room list and on the phone. */
 export const presenceBadge = () => h("span", { class: "hp-presence", hidden: true, title: t("rp_motion_now") }, icon("mdi:account"));
@@ -733,6 +786,7 @@ export function overview(ctx, { container = "home", own = false, onAdd = null } 
   // Summary cards that exist in this house (also for the Favourites home, where they are added by hand).
   const cards = availableCards(ctx);
   const valid = (k) => {
+    if (k === WIFI_KEY) return !!wifiInfo(ctx.hass, ctx.settings.s.guestWifi);
     if (k.startsWith("card:")) return cards.includes(k);
     // A stored arrangement must not bring a hidden room back either (#88).
     if (k.startsWith("room:")) {
@@ -765,6 +819,7 @@ export function overview(ctx, { container = "home", own = false, onAdd = null } 
     else if (isLinkKey(key)) el = linkTile(ctx, key, { container });
     else if (isTodoKey(key)) el = todoCard(ctx, key, { container, minus: editMinus(ctx, container, key) });
     else if (key === MEALS_KEY) { el = mealsCard(ctx, { container, minus: editMinus(ctx, container, key) }); ctx.live.push(el); }
+    else if (key === WIFI_KEY) { el = wifiCard(ctx, { minus: editMinus(ctx, container, key) }); ctx.live.push(el); }
     else if (/^(app|prn|car|pol|bel|hpu|net|bby|wbx):/.test(key)) {
       el = deviceKeyTile(ctx, key, { container });
       ctx.live.push(el);
@@ -804,11 +859,13 @@ function availableCards(ctx) {
   if (m.media.length) out.push("card:media");
   // The meal plan, with Home Assistant's Mealie integration (A206): only added by hand.
   if (mealCalendars(ctx.hass).length) out.push(MEALS_KEY);
+  // Guest Wi-Fi (#213): by hand too; not set up yet, picking it asks for the network first.
+  out.push(WIFI_KEY);
   return out;
 }
 const CARD_INFO = { "card:media": ["mdi:music", "fav_card_media", "fav_card_media_sub"], "card:security": ["mdi:shield-outline", "security", "fav_card_security_sub"],
   "card:climate": ["mdi:thermometer", "climate", "fav_card_climate_sub"], "card:today": ["mdi:calendar-today", "card_today", "fav_card_today_sub"],
-  [MEALS_KEY]: ["mdi:silverware-fork-knife", "meal_plan", "meals_card_sub"] };
+  [MEALS_KEY]: ["mdi:silverware-fork-knife", "meal_plan", "meals_card_sub"], [WIFI_KEY]: ["mdi:wifi", "wifi_guest", "wifi_card_sub"] };
 
 const DEVICE_KEY = /^(app|prn|car|pol|bel|hpu|net|bby|wbx):/;
 
@@ -834,8 +891,8 @@ export function favRoomDevices(ctx, area) {
 }
 
 /** Picker for the Favourites home: a room as a whole, or any device from it (also when the room is already there). */
-function openFavPicker(ctx, container) {
-  const sheet = openSheet(ctx, { title: t("fav_add"), subtitle: t("fav_add_hint"), cls: "fav-picker tall" });
+function openFavPicker(ctx, container, { devicesOnly = false } = {}) {
+  const sheet = openSheet(ctx, { title: t("fav_add"), subtitle: devicesOnly ? "" : t("fav_add_hint"), cls: "fav-picker tall" });
   const list = h("div", { class: "hp-add-list" });
   const open = new Set();
   const addRow = (key, ic, name, sub, there) => {
@@ -843,12 +900,20 @@ function openFavPicker(ctx, container) {
       h("div", { class: "hp-tile-icon" }, icon(ic)),
       h("div", { class: "hp-add-text" }, h("div", {}, name), h("small", {}, there ? t("already_here") : sub)),
       icon(there ? "mdi:check" : "mdi:plus"));
-    b.addEventListener("click", () => { ctx.settings.add(container, key, []); setTimeout(draw, 60); });
+    b.addEventListener("click", () => {
+      const add = () => { ctx.settings.add(container, key, []); setTimeout(draw, 60); };
+      if (key === WIFI_KEY) addWifi(ctx, add);
+      else add();
+    });
     return b;
   };
   function draw() {
     const have = new Set(ctx.settings.arrange(container, [], () => true).items);
     const out = [];
+    if (devicesOnly) {
+      const sc = ctx.allScenes();
+      if (sc.length) out.push(h("div", { class: "hp-group-label" }, t("scenes")), ...sc.map((id) => addRow(id, entityIcon(ctx.hass, ctx.hass.states[id]), entityName(ctx.hass, id), "", have.has(id))));
+    } else {
     // Cards first: the music card (whatever plays), security, climate, today.
     const cardKeys = availableCards(ctx).sort((a, b) => (a === "card:media" ? -1 : b === "card:media" ? 1 : 0));
     if (cardKeys.length) {
@@ -873,16 +938,23 @@ function openFavPicker(ctx, container) {
       out.push(h("div", { class: "hp-group-label" }, t("todo_cards")));
       for (const id of todos) out.push(addRow(TODO_PREFIX + id, "mdi:format-list-checks", ctx.hass.states[id].attributes.friendly_name || id, t("todo_card_sub"), have.has(TODO_PREFIX + id)));
     }
+    }
     for (const g of roomsByFloor(ctx)) {
       if (g.floor) out.push(h("div", { class: "hp-group-label" }, g.floor.name));
       for (const a of g.rooms) {
         const isOpen = open.has(a.id);
-        const devs = favRoomDevices(ctx, a);
+        const devs = favRoomDevices(ctx, a).filter((k) => !devicesOnly || ctx.hass.states[k]);
+        if (devicesOnly && !devs.length) continue;
         const toggle = h("button", { class: "hp-round ghost small", "aria-label": t("fav_devices_of", { room: a.name || t("other") }) },
           icon(isOpen ? "mdi:chevron-up" : "mdi:chevron-down"));
         toggle.addEventListener("click", () => { if (isOpen) open.delete(a.id); else open.add(a.id); draw(); });
         const row = addRow(`room:${a.id}`, a.icon || "mdi:texture-box", a.name || t("other"), t("fav_room_n", { n: devs.length }), have.has(`room:${a.id}`));
-        out.push(h("div", { class: "hp-fav-roomrow" }, row, devs.length ? toggle : null));
+        if (devicesOnly) {
+          const head = h("button", { class: "hp-add-row" }, h("div", { class: "hp-tile-icon" }, icon(a.icon || "mdi:texture-box")),
+            h("div", { class: "hp-add-text" }, h("div", {}, a.name || t("other")), h("small", {}, t("n_devices", { n: devs.length }))), icon(isOpen ? "mdi:chevron-up" : "mdi:chevron-down"));
+          head.addEventListener("click", () => toggle.click());
+          out.push(head);
+        } else out.push(h("div", { class: "hp-fav-roomrow" }, row, devs.length ? toggle : null));
         if (isOpen) {
           out.push(h("div", { class: "hp-fav-devs" }, devs.map((id) => {
             if (/^(app|prn|car|pol|bel|hpu|net|bby|wbx):/.test(id)) {
@@ -1355,6 +1427,53 @@ export function onNowBlock(ctx) {
   return el;
 }
 
+const SIDE_FAVS = "side:favs";
+/** The sidebar's own favourites (#192), in their order; ones that are gone from Home Assistant stay out. */
+export const sideFavIds = (hass, settings) => settings.arrange(SIDE_FAVS, [], (k) => !!hass.states[k]).items.filter((k) => !k.startsWith("sep:"));
+
+/** What a tap on one of them does: switch what has one obvious thing to switch, open the details of the rest. */
+const SIDE_TAP = new Set(["light", "switch", "input_boolean", "fan", "humidifier", "media_player", "lock", "button", "input_button"]);
+export const sideFavSwitches = (hass, id) => SIDE_TAP.has(domainOf(id)) || isShade(hass, id);
+
+function sideFavs(ctx) {
+  const ids = sideFavIds(ctx.hass, ctx.settings);
+  const box = h("div", { class: "hp-side-favlist" });
+  const pick = () => openFavPicker(ctx, SIDE_FAVS, { devicesOnly: true });
+  const rows = [];
+  for (const id of ids) {
+    if (["scene", "script"].includes(domainOf(id))) { box.append(createScenePill(ctx, id, SIDE_FAVS)); continue; }
+    const ic = icon("mdi:help");
+    const name = h("b", {});
+    const sub = h("small", {});
+    const el = h("div", { class: "hp-onpill hp-side-fav", role: "button", tabindex: "0", dataset: { key: id } },
+      h("span", { class: "hp-onpill-ic" }, ic), h("div", { class: "hp-onpill-text" }, name, sub));
+    const meter = !!ctx.settings.s.meters?.[id];
+    const tap = () => {
+      if (!sideFavSwitches(ctx.hass, id) || meter) return ctx.openDetails(id);
+      if (confirmFirst(ctx, id) && !tapAction(ctx, id)) ctx.openDetails(id);
+    };
+    bindTapHold(el, { canStart: () => !ctx.editing, tap, hold: () => ctx.openDetails(id) });
+    el.append(editMinus(ctx, SIDE_FAVS, id));
+    el.upd = (hass) => {
+      const st = hass.states[id];
+      if (!st) return;
+      ic.icon = entityIcon(hass, st);
+      name.textContent = entityName(hass, id);
+      sub.textContent = stateText(hass, st);
+      el.classList.toggle("on", isOn(st));
+    };
+    el.upd(ctx.hass);
+    rows.push(el);
+    box.append(el);
+  }
+  sortable(box, { axis: "y", onDrop: (keys) => ctx.settings.setOrder(SIDE_FAVS, keys) });
+  const add = !ids.length || ctx.editing ? h("button", { class: "hp-chip", onclick: pick }, icon("mdi:plus"), t("fav_add")) : null;
+  const root = h("div", { class: "hp-side-favs" }, h("div", { class: "hp-label" }, t("fav_title")), box, add);
+  root.update = (hass) => rows.forEach((r) => r.upd(hass));
+  ctx.live.push(root);
+  return root;
+}
+
 /** Home body below the chips and scenes: all rooms, or "On now" and your own favourites. */
 function homeBody(ctx, layout) {
   if (ctx.settings.s.homeStyle !== "favorites") return layout === "list" ? listOverview(ctx) : overview(ctx);
@@ -1410,6 +1529,7 @@ export function itemsBox(ctx, g, variant) {
     else if (isLinkKey(key)) el = linkTile(ctx, key, { container: g.container, variant: variant === "list" ? "row" : "tile" });
     else if (isTodoKey(key)) el = todoCard(ctx, key, { container: g.container, minus: editMinus(ctx, g.container, key) });
     else if (key === MEALS_KEY) { el = mealsCard(ctx, { container: g.container, minus: editMinus(ctx, g.container, key) }); ctx.live.push(el); }
+    else if (key === WIFI_KEY) { el = wifiCard(ctx, { minus: editMinus(ctx, g.container, key) }); }
     else if (/^(app|prn|car|pol|bel|hpu|net|bby|wbx):/.test(key)) el = deviceKeyTile(ctx, key, { container: g.container, variant: variant === "list" ? "row" : "tile" });
     else if (key === gkey) {
       el = createShadeGroupTile(ctx, { ids: grouped, areaName: g.areaName, container: g.container, key,
@@ -1417,6 +1537,10 @@ export function itemsBox(ctx, g, variant) {
     } else {
       const size = g.forceSize || ctx.settings.size(key);
       el = createTile(ctx, key, { size, areaName: g.areaName, variant: variant === "list" ? "row" : variant === "focus" ? "focus" : "tile", container: g.container });
+      // On the Media page the room stands in front of the state, unless the name says it (#197).
+      const place = g.roomOf?.(key);
+      const stEl = place && !String(ctx.hass.states[key]?.attributes.friendly_name || "").toLowerCase().includes(place.toLowerCase()) ? el.querySelector(".hp-tile-state") : null;
+      if (stEl) stEl.dataset.place = place;
     }
     ctx.live.push(el);
     box.append(el);
@@ -1779,7 +1903,7 @@ function sidePanel(ctx, selected, { allRooms = false, noRooms = false } = {}) {
   // With the "Coming up" widget the calendar and reminder buttons would only repeat it.
   const side = { ...SIDE_DEFAULTS, ...(ctx.settings.s.side || {}) };
   return h("aside", { class: "hp-side-panel" }, date, top, side.agenda ? null : ctx.agendaButtons(), sideTabs(ctx), h("div", { class: "hp-side-sep" }),
-    ...sideWidgets(ctx, { statusBlock, roomNav, selected, noRooms, scenes: () => scenesBlock(ctx, "scenes:home", ctx.allScenes(), t("scenes")), onNow: () => onNowBlock(ctx) }));
+    ...sideWidgets(ctx, { statusBlock, roomNav, selected, noRooms, scenes: () => scenesBlock(ctx, "scenes:home", ctx.allScenes(), t("scenes")), onNow: () => onNowBlock(ctx), favs: () => sideFavs(ctx) }));
 }
 
 function focusHome(ctx) {

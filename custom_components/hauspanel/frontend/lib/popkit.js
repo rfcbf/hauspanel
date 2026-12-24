@@ -176,8 +176,66 @@ export function twoTap(btn, run, armedText = t("pk_tap_again"), needed = () => t
 
 export const btn = (ic, text, cls = "ghost") => h("button", { class: `hp-btn ${cls}` }, icon(ic), h("span", {}, text));
 
+/** The history point closest to a moment, or null. The points come in order. */
+export function nearestPoint(pts, ts) {
+  let best = null;
+  for (const p of pts || []) if (!best || Math.abs(p.t - ts) <= Math.abs(best.t - ts)) best = p;
+  return best;
+}
+
+/**
+ * The stretches something was on, from its history rows: [{ from, to, open, cut }] in ms. `cut` is one that was on
+ * before the window began, `open` one that is still on. Unavailable in between ends a stretch.
+ */
+export function onRuns(rows, from, to) {
+  const out = [];
+  let run = null;
+  for (const x of rows || []) {
+    const raw = ((x.lu ?? x.lc) || Date.parse(x.last_updated) / 1000) * 1000;
+    const ts = Math.max(from, raw);
+    const on = (x.s ?? x.state) === "on";
+    if (on && !run) run = { from: ts, cut: raw <= from };
+    else if (!on && run) {
+      if (ts > run.from) out.push({ from: run.from, to: ts, open: false, cut: run.cut });
+      run = null;
+    }
+  }
+  if (run) out.push({ from: run.from, to, open: true, cut: run.cut });
+  return out;
+}
+
+/** A band with the times a switch was on over the last hours, and its last run in words. Returns an element with load(hass). */
+export function runBand(ctx, id, hours = 24) {
+  const text = h("small", {});
+  const bar = h("div", { class: "hp-runband-bar" });
+  const box = h("div", { class: "hp-runband", hidden: true }, bar, text);
+  box.load = async (hass) => {
+    const to = Date.now();
+    const from = to - hours * 3600e3;
+    let rows;
+    try {
+      rows = (await hass.callWS({ type: "history/history_during_period", start_time: new Date(from).toISOString(), entity_ids: [id], minimal_response: true, no_attributes: true }))?.[id];
+    } catch { rows = null; }
+    if (!rows?.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const runs = onRuns(rows, from, to);
+    bar.replaceChildren(...runs.map((r) => h("i", { style: { left: `${((r.from - from) / (to - from)) * 100}%`, width: `${((r.to - r.from) / (to - from)) * 100}%` } })));
+    const last = runs[runs.length - 1];
+    if (!last) { text.textContent = t("run_none"); return; }
+    // Still on: since when it says itself, also when that was before the window.
+    const begin = last.open && last.cut ? Date.parse(hass.states[id]?.last_changed) || last.from : last.from;
+    const at = (ms) => clock(hass, new Date(ms));
+    const mins = Math.max(1, Math.round((last.to - begin) / 60000));
+    const len = mins < 60 ? t("timer_min", { n: mins }) : mins % 60 ? t("timer_h_min", { h: Math.floor(mins / 60), m: mins % 60 }) : t("timer_h", { h: mins / 60 });
+    text.textContent = last.open ? t("run_since", { a: to - begin > 86400e3 ? ago(hass, begin) : at(begin), d: len })
+      : last.cut ? t("run_until", { b: at(last.to) }) : t("run_last", { a: at(last.from), b: at(last.to), d: len });
+  };
+  return box;
+}
+
 /**
  * A soft line/area chart from history: series = [{ id, attr?, cls }]. Hours back, optional dashed target series.
+ * A finger or the mouse on the curve reads it: the value and the time in the head, a line at that point (#200).
  * Returns an element with load(hass).
  */
 export function historyChart(ctx, { label, hours = 24, series, unit = "", digits = 1, minSpan = 1 }) {
@@ -185,6 +243,27 @@ export function historyChart(ctx, { label, hours = 24, series, unit = "", digits
   const range = h("small", { class: "max" });
   const plot = h("div", { class: "hp-app-plot" });
   box.append(h("div", { class: "hp-app-chart-head" }, h("small", {}, label), range), plot);
+  let read = null; // what a finger on the curve reads: { lines, from, to, all }
+  const cursor = h("i", { class: "hp-app-cursor", hidden: true });
+  const show = (e) => {
+    if (!read) return;
+    const r = plot.getBoundingClientRect();
+    const x = r.width ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) : 0;
+    const ts = read.from + x * (read.to - read.from);
+    const main = nearestPoint(read.lines[0].pts, ts);
+    if (!main) return;
+    // The other curves at that same moment.
+    const vals = [main, ...read.lines.slice(1).map((l) => nearestPoint(l.pts, main.t))].filter(Boolean);
+    range.textContent = `${vals.map((p) => fmt(read.hass, p.v, digits)).join(" / ")}${unit} · ${clock(read.hass, new Date(main.t))}`;
+    cursor.style.left = `${((main.t - read.from) / (read.to - read.from)) * 100}%`;
+    cursor.hidden = false;
+    plot.append(cursor);
+  };
+  const rest = () => { cursor.hidden = true; if (read) range.textContent = read.all; };
+  plot.addEventListener("pointerdown", show);
+  plot.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.buttons) show(e); });
+  // The mouse leaves and it is gone; after a tap it stays to be read.
+  plot.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") rest(); });
   // One question at a time, and a fresh answer still counts: opening a popup again right away draws
   // the same history without asking Home Assistant for it a second time (#47).
   let flight = null;
@@ -214,6 +293,7 @@ export function historyChart(ctx, { label, hours = 24, series, unit = "", digits
       return { ...s, pts };
     }).filter((s) => s.pts.length);
     if (!lines.length) {
+      read = null;
       plot.replaceChildren(h("div", { class: "hp-muted small center" }, t("no_data")));
       return;
     }
@@ -233,7 +313,9 @@ export function historyChart(ctx, { label, hours = 24, series, unit = "", digits
       svg.append(svgEl("path", { d, class: `line ${l.cls || ""}` }));
     }
     plot.replaceChildren(svg);
-    range.textContent = `${fmt(hass, lo, digits)}–${fmt(hass, hi, digits)}${unit}`;
+    read = { hass, lines, from, to: t1, all: `${fmt(hass, lo, digits)}–${fmt(hass, hi, digits)}${unit}` };
+    cursor.hidden = true;
+    range.textContent = read.all;
   };
   return box;
 }

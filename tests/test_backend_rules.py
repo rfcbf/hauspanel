@@ -144,6 +144,34 @@ class PersonalTest(unittest.TestCase):
         self.assertEqual(got["settings"]["adminRules"], RULES)
         self.assertFalse(got["personal"])
 
+    def test_an_own_copy_not_loaded_yet_is_read_before_anything_is_sent(self):
+        """A289: after a reload of the integration the shared settings never go to someone with their own."""
+        hass, ps, shared = setup(personal={"look": {"accent": "rose"}})
+        own = ps.personal.pop((hp.PANEL_URL, "u1"))
+        sent, tasks, forwards = [], [], []
+
+        async def load(_hass, panel, user):
+            ps.personal[(panel, user)] = own
+            return own
+
+        ps.async_personal = load
+        hass.async_create_task = tasks.append
+        conn = FakeConnection(admin=False)
+        conn.subscriptions = {}
+        conn.send_message = sent.append
+        orig_connect, orig_event = hp.async_dispatcher_connect, hp.websocket_api.event_message
+        hp.async_dispatcher_connect = lambda h, signal, fn: forwards.append(fn) or (lambda: None)
+        hp.websocket_api.event_message = lambda mid, payload: payload
+        try:
+            hp.ws_settings_subscribe(hass, conn, {"id": 1, "panel": hp.PANEL_URL})
+            forwards[0](hp.PANEL_URL, None, 1)
+            self.assertEqual(sent, [], "nothing before the own copy is read")
+            asyncio.run(tasks[0])
+            forwards[0](hp.PANEL_URL, None, 2)
+        finally:
+            hp.async_dispatcher_connect, hp.websocket_api.event_message = orig_connect, orig_event
+        self.assertEqual([(m["settings"]["look"], m["personal"]) for m in sent], [({"accent": "rose"}, True)] * 2)
+
 
 ALL = {"exclude": ["camera.hall"], "off": ["energy"]}
 
@@ -256,6 +284,8 @@ class AllPanelsTest(unittest.TestCase):
 
     def test_subscribers_of_every_panel_get_them(self):
         hass, ps, shared = setup_all(personal={"look": {"accent": "rose"}}, user="u2")
+        for panel in hp.PANELS:
+            ps.personal[(panel, "u1")] = None  # looked at before: u1 has no own copy
         events = []
 
         class Sub(FakeConnection):
